@@ -1,14 +1,4 @@
-const {
-  sequelize,
-  Facility,
-  MaterialType,
-  TreatmentRoute,
-  RouteMaterialProfile,
-  WasteIntakeBatch,
-  WasteIntakeItem,
-  OptimizationRun,
-  OptimizationAllocation
-} = require('../models');
+const prisma = require('../config/prisma');
 const { runOptimization: callMlOptimizer } = require('../services/mlClient.service');
 const AppError = require('../utils/appError');
 
@@ -16,15 +6,12 @@ const runOptimization = async (req, res, next) => {
   try {
     const { batch_id, weights } = req.body;
 
-    const batch = await WasteIntakeBatch.findByPk(batch_id, {
-      include: [
-        { model: Facility, as: 'facility' },
-        {
-          model: WasteIntakeItem,
-          as: 'items',
-          include: [{ model: MaterialType, as: 'material' }]
-        }
-      ]
+    const batch = await prisma.wasteIntakeBatch.findUnique({
+      where: { id: batch_id },
+      include: {
+        facility: true,
+        items: { include: { material: true } }
+      }
     });
 
     if (!batch) {
@@ -34,9 +21,9 @@ const runOptimization = async (req, res, next) => {
       return next(new AppError(422, 'Intake batch has no material items', 'EMPTY_BATCH'));
     }
 
-    const routes = await TreatmentRoute.findAll({
+    const routes = await prisma.treatmentRoute.findMany({
       where: { facility_id: batch.facility_id, is_active: true },
-      include: [{ model: RouteMaterialProfile, as: 'materialProfiles' }]
+      include: { materialProfiles: true }
     });
 
     if (routes.length === 0) {
@@ -81,60 +68,49 @@ const runOptimization = async (req, res, next) => {
 
     const mlResult = await callMlOptimizer(inputSnapshot);
 
-    const t = await sequelize.transaction();
-    try {
-      const run = await OptimizationRun.create(
-        {
-          batch_id: batch.id,
-          created_by: req.user?.id || null,
-          status: mlResult.solver_status || 'error',
-          weights,
-          metrics: mlResult.metrics || null,
-          baseline_metrics: mlResult.baseline_metrics || null,
-          validation_summary: mlResult.validation || null,
-          input_snapshot: inputSnapshot,
-          result_snapshot: mlResult,
-          solver_version: mlResult.solver_version || null,
-          runtime_ms: mlResult.runtime_ms || null,
-          error_message: mlResult.error_message || null
-        },
-        { transaction: t }
-      );
-
-      if (Array.isArray(mlResult.allocations) && mlResult.allocations.length > 0) {
-        await OptimizationAllocation.bulkCreate(
-          mlResult.allocations.map((a) => ({
-            run_id: run.id,
-            material_id: a.material_id,
-            route_id: a.route_id,
-            allocated_kg: a.allocated_kg,
-            parameter_snapshot: a.parameter_snapshot || {}
-          })),
-          { transaction: t }
-        );
+    const run = await prisma.optimizationRun.create({
+      data: {
+        batch_id: batch.id,
+        created_by: req.user?.id || null,
+        status: mlResult.solver_status || 'error',
+        weights,
+        metrics: mlResult.metrics || null,
+        baseline_metrics: mlResult.baseline_metrics || null,
+        validation_summary: mlResult.validation || null,
+        input_snapshot: inputSnapshot,
+        result_snapshot: mlResult,
+        solver_version: mlResult.solver_version || null,
+        runtime_ms: mlResult.runtime_ms || null,
+        error_message: mlResult.error_message || null,
+        allocations:
+          Array.isArray(mlResult.allocations) && mlResult.allocations.length > 0
+            ? {
+                create: mlResult.allocations.map((a) => ({
+                  material_id: a.material_id,
+                  route_id: a.route_id,
+                  allocated_kg: Number(a.allocated_kg),
+                  parameter_snapshot: a.parameter_snapshot || {}
+                }))
+              }
+            : undefined
       }
+    });
 
-      await t.commit();
-
-      res.status(201).json({
-        success: true,
-        data: {
-          run_id: run.id,
-          batch_id: run.batch_id,
-          solver_status: run.status,
-          weights: run.weights,
-          metrics: run.metrics,
-          baseline_metrics: run.baseline_metrics,
-          allocations: mlResult.allocations || [],
-          validation: run.validation_summary,
-          data_source: batch.data_source,
-          error_message: run.error_message
-        }
-      });
-    } catch (dbErr) {
-      await t.rollback();
-      throw dbErr;
-    }
+    res.status(201).json({
+      success: true,
+      data: {
+        run_id: run.id,
+        batch_id: run.batch_id,
+        solver_status: run.status,
+        weights: run.weights,
+        metrics: run.metrics,
+        baseline_metrics: run.baseline_metrics,
+        allocations: mlResult.allocations || [],
+        validation: run.validation_summary,
+        data_source: batch.data_source,
+        error_message: run.error_message
+      }
+    });
   } catch (err) {
     next(err);
   }
@@ -146,16 +122,20 @@ const getRuns = async (req, res, next) => {
     if (req.query.batch_id) where.batch_id = req.query.batch_id;
     if (req.query.status) where.status = req.query.status;
 
-    const runs = await OptimizationRun.findAll({
+    const runs = await prisma.optimizationRun.findMany({
       where,
-      include: [
-        {
-          model: WasteIntakeBatch,
-          as: 'batch',
-          attributes: ['id', 'batch_code', 'intake_date', 'data_source', 'facility_id']
+      include: {
+        batch: {
+          select: {
+            id: true,
+            batch_code: true,
+            intake_date: true,
+            data_source: true,
+            facility_id: true
+          }
         }
-      ],
-      order: [['created_at', 'DESC']]
+      },
+      orderBy: { created_at: 'desc' }
     });
 
     res.json({ success: true, data: runs });
@@ -166,22 +146,19 @@ const getRuns = async (req, res, next) => {
 
 const getRunById = async (req, res, next) => {
   try {
-    const run = await OptimizationRun.findByPk(req.params.id, {
-      include: [
-        {
-          model: WasteIntakeBatch,
-          as: 'batch',
-          include: [{ model: Facility, as: 'facility', attributes: ['id', 'name'] }]
+    const run = await prisma.optimizationRun.findUnique({
+      where: { id: req.params.id },
+      include: {
+        batch: {
+          include: { facility: { select: { id: true, name: true } } }
         },
-        {
-          model: OptimizationAllocation,
-          as: 'allocations',
-          include: [
-            { model: MaterialType, as: 'material', attributes: ['id', 'name', 'unit'] },
-            { model: TreatmentRoute, as: 'route', attributes: ['id', 'name', 'capacity_kg', 'period_key'] }
-          ]
+        allocations: {
+          include: {
+            material: { select: { id: true, name: true, unit: true } },
+            route: { select: { id: true, name: true, capacity_kg: true, period_key: true } }
+          }
         }
-      ]
+      }
     });
 
     if (!run) {
@@ -197,24 +174,21 @@ const getRunById = async (req, res, next) => {
 const validateBatchFeasibility = async (req, res, next) => {
   try {
     const { batch_id } = req.params;
-    const batch = await WasteIntakeBatch.findByPk(batch_id, {
-      include: [
-        { model: Facility, as: 'facility' },
-        {
-          model: WasteIntakeItem,
-          as: 'items',
-          include: [{ model: MaterialType, as: 'material' }]
-        }
-      ]
+    const batch = await prisma.wasteIntakeBatch.findUnique({
+      where: { id: batch_id },
+      include: {
+        facility: true,
+        items: { include: { material: true } }
+      }
     });
 
     if (!batch) {
       return next(new AppError(404, 'Intake batch not found', 'NOT_FOUND'));
     }
 
-    const routes = await TreatmentRoute.findAll({
+    const routes = await prisma.treatmentRoute.findMany({
       where: { facility_id: batch.facility_id, is_active: true },
-      include: [{ model: RouteMaterialProfile, as: 'materialProfiles' }]
+      include: { materialProfiles: true }
     });
 
     const issues = [];
@@ -293,12 +267,11 @@ const validateBatchFeasibility = async (req, res, next) => {
       });
     }
 
-    const ready = issues.length === 0;
     res.json({
       success: true,
       data: {
         batch_id: batch.id,
-        ready,
+        ready: issues.length === 0,
         checks: {
           has_intake: hasIntake,
           has_active_routes: routes.length > 0,

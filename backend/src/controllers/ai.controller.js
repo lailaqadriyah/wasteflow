@@ -1,12 +1,4 @@
-const {
-  OptimizationRun,
-  OptimizationAllocation,
-  WasteIntakeBatch,
-  Facility,
-  MaterialType,
-  TreatmentRoute,
-  AiAnalysis
-} = require('../models');
+const prisma = require('../config/prisma');
 const { runAiAnalysis: callMlAi } = require('../services/mlClient.service');
 const AppError = require('../utils/appError');
 
@@ -14,22 +6,12 @@ const requestAnalysis = async (req, res, next) => {
   try {
     const { id: runId } = req.params;
 
-    const run = await OptimizationRun.findByPk(runId, {
-      include: [
-        {
-          model: WasteIntakeBatch,
-          as: 'batch',
-          include: [{ model: Facility, as: 'facility' }]
-        },
-        {
-          model: OptimizationAllocation,
-          as: 'allocations',
-          include: [
-            { model: MaterialType, as: 'material' },
-            { model: TreatmentRoute, as: 'route' }
-          ]
-        }
-      ]
+    const run = await prisma.optimizationRun.findUnique({
+      where: { id: runId },
+      include: {
+        batch: { include: { facility: true } },
+        allocations: { include: { material: true, route: true } }
+      }
     });
 
     if (!run) {
@@ -109,33 +91,37 @@ const requestAnalysis = async (req, res, next) => {
     try {
       aiResult = await callMlAi(aiPayload);
     } catch (err) {
-      await AiAnalysis.create({
-        run_id: run.id,
-        requested_by: req.user?.id || null,
-        provider: 'gemini',
-        model: null,
-        prompt_version: 'wasteflow-ai-v1',
-        input_json: aiPayload,
-        output_json: null,
-        validation_status: 'failed',
-        error_code: err.code || 'AI_SERVICE_ERROR',
-        error_message: err.message
+      await prisma.aiAnalysis.create({
+        data: {
+          run_id: run.id,
+          requested_by: req.user?.id || null,
+          provider: 'gemini',
+          model: null,
+          prompt_version: 'wasteflow-ai-v1',
+          input_json: aiPayload,
+          output_json: null,
+          validation_status: 'failed',
+          error_code: err.code || 'AI_SERVICE_ERROR',
+          error_message: err.message
+        }
       });
       return next(err);
     }
 
-    const analysis = await AiAnalysis.create({
-      run_id: run.id,
-      requested_by: req.user?.id || null,
-      provider: aiResult.provider || 'gemini',
-      model: aiResult.model || null,
-      prompt_version: aiResult.prompt_version || 'wasteflow-ai-v1',
-      input_json: aiPayload,
-      output_json: aiResult.output_json || null,
-      validation_status: aiResult.validation_status || 'valid',
-      latency_ms: aiResult.latency_ms || null,
-      error_code: aiResult.error_code || null,
-      error_message: aiResult.error_message || null
+    const analysis = await prisma.aiAnalysis.create({
+      data: {
+        run_id: run.id,
+        requested_by: req.user?.id || null,
+        provider: aiResult.provider || 'gemini',
+        model: aiResult.model || null,
+        prompt_version: aiResult.prompt_version || 'wasteflow-ai-v1',
+        input_json: aiPayload,
+        output_json: aiResult.output_json || null,
+        validation_status: aiResult.validation_status || 'valid',
+        latency_ms: aiResult.latency_ms || null,
+        error_code: aiResult.error_code || null,
+        error_message: aiResult.error_message || null
+      }
     });
 
     res.status(201).json({
@@ -162,20 +148,20 @@ const getAiHistory = async (req, res, next) => {
     if (req.query.run_id) where.run_id = req.query.run_id;
     if (req.query.validation_status) where.validation_status = req.query.validation_status;
 
-    const analyses = await AiAnalysis.findAll({
+    const analyses = await prisma.aiAnalysis.findMany({
       where,
-      attributes: [
-        'id',
-        'run_id',
-        'provider',
-        'model',
-        'prompt_version',
-        'validation_status',
-        'latency_ms',
-        'error_code',
-        'created_at'
-      ],
-      order: [['created_at', 'DESC']]
+      select: {
+        id: true,
+        run_id: true,
+        provider: true,
+        model: true,
+        prompt_version: true,
+        validation_status: true,
+        latency_ms: true,
+        error_code: true,
+        created_at: true
+      },
+      orderBy: { created_at: 'desc' }
     });
 
     res.json({ success: true, data: analyses });
@@ -186,7 +172,7 @@ const getAiHistory = async (req, res, next) => {
 
 const getAnalysisById = async (req, res, next) => {
   try {
-    const analysis = await AiAnalysis.findByPk(req.params.id);
+    const analysis = await prisma.aiAnalysis.findUnique({ where: { id: req.params.id } });
     if (!analysis) {
       return next(new AppError(404, 'AI analysis not found', 'NOT_FOUND'));
     }

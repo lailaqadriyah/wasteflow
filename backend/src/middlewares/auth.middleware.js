@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const { User } = require('../models');
+const prisma = require('../config/prisma');
 const AppError = require('../utils/appError');
 
 const authenticate = async (req, res, next) => {
@@ -12,8 +12,9 @@ const authenticate = async (req, res, next) => {
     const token = authHeader.split(' ')[1];
     const decoded = jwt.verify(token, process.env.JWT_SECRET || 'dev-secret');
 
-    const user = await User.findByPk(decoded.id, {
-      attributes: ['id', 'name', 'email', 'role', 'is_active']
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.id },
+      select: { id: true, name: true, email: true, role: true, is_active: true }
     });
 
     if (!user || !user.is_active) {

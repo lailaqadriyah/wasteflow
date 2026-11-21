@@ -24,10 +24,18 @@ const lineError = (kg: string) => {
   return undefined;
 };
 
+const todayLocal = () => {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+};
+
 function DrawerForm({ onClose }: { onClose: () => void }) {
   const { addBatch, notify, dataSource, batches } = useStore();
   const uid = useId();
-  const [date, setDate] = useState("2026-11-18");
+  const [date, setDate] = useState(todayLocal);
   const [source, setSource] = useState<Source | "">(dataSource);
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<Line[]>(defaultLines);

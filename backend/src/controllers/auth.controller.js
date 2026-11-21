@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { User } = require('../models');
+const prisma = require('../config/prisma');
 const AppError = require('../utils/appError');
 
 const signToken = (user) =>
@@ -13,13 +13,15 @@ const signToken = (user) =>
 const register = async (req, res, next) => {
   try {
     const { name, email, password, role } = req.body;
-    const existing = await User.findOne({ where: { email } });
+    const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
       return next(new AppError(409, 'Email is already registered', 'EMAIL_EXISTS'));
     }
 
     const password_hash = await bcrypt.hash(password, 10);
-    const user = await User.create({ name, email, password_hash, role });
+    const user = await prisma.user.create({
+      data: { name, email, password_hash, role }
+    });
     const token = signToken(user);
 
     res.status(201).json({
@@ -37,7 +39,7 @@ const register = async (req, res, next) => {
 const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
-    const user = await User.findOne({ where: { email } });
+    const user = await prisma.user.findUnique({ where: { email } });
     if (!user || !user.is_active) {
       return next(new AppError(401, 'Invalid email or password', 'INVALID_CREDENTIALS'));
     }

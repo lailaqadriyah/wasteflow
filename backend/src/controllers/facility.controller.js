@@ -1,15 +1,9 @@
-const {
-  sequelize,
-  Facility,
-  MaterialType,
-  TreatmentRoute,
-  RouteMaterialProfile
-} = require('../models');
+const prisma = require('../config/prisma');
 const AppError = require('../utils/appError');
 
 const getFacilities = async (req, res, next) => {
   try {
-    const facilities = await Facility.findAll({ order: [['name', 'ASC']] });
+    const facilities = await prisma.facility.findMany({ orderBy: { name: 'asc' } });
     res.json({ success: true, data: facilities });
   } catch (err) {
     next(err);
@@ -18,7 +12,7 @@ const getFacilities = async (req, res, next) => {
 
 const getMaterials = async (req, res, next) => {
   try {
-    const materials = await MaterialType.findAll({ order: [['name', 'ASC']] });
+    const materials = await prisma.materialType.findMany({ orderBy: { name: 'asc' } });
     res.json({ success: true, data: materials });
   } catch (err) {
     next(err);
@@ -27,7 +21,7 @@ const getMaterials = async (req, res, next) => {
 
 const createMaterial = async (req, res, next) => {
   try {
-    const material = await MaterialType.create(req.body);
+    const material = await prisma.materialType.create({ data: req.body });
     res.status(201).json({ success: true, data: material });
   } catch (err) {
     next(err);
@@ -36,11 +30,14 @@ const createMaterial = async (req, res, next) => {
 
 const updateMaterial = async (req, res, next) => {
   try {
-    const material = await MaterialType.findByPk(req.params.id);
-    if (!material) {
+    const existing = await prisma.materialType.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
       return next(new AppError(404, 'Material not found', 'NOT_FOUND'));
     }
-    await material.update(req.body);
+    const material = await prisma.materialType.update({
+      where: { id: req.params.id },
+      data: req.body
+    });
     res.json({ success: true, data: material });
   } catch (err) {
     next(err);
@@ -49,11 +46,11 @@ const updateMaterial = async (req, res, next) => {
 
 const deleteMaterial = async (req, res, next) => {
   try {
-    const material = await MaterialType.findByPk(req.params.id);
-    if (!material) {
+    const existing = await prisma.materialType.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
       return next(new AppError(404, 'Material not found', 'NOT_FOUND'));
     }
-    await material.destroy();
+    await prisma.materialType.delete({ where: { id: req.params.id } });
     res.json({ success: true, message: 'Material deleted' });
   } catch (err) {
     next(err);
@@ -62,22 +59,17 @@ const deleteMaterial = async (req, res, next) => {
 
 const getRoutes = async (req, res, next) => {
   try {
-    const where = {};
-    if (req.query.facility_id) where.facility_id = req.query.facility_id;
-
-    const routes = await TreatmentRoute.findAll({
+    const where = req.query.facility_id ? { facility_id: req.query.facility_id } : {};
+    const routes = await prisma.treatmentRoute.findMany({
       where,
-      include: [
-        { model: Facility, as: 'facility', attributes: ['id', 'name'] },
-        {
-          model: RouteMaterialProfile,
-          as: 'materialProfiles',
-          include: [{ model: MaterialType, as: 'material', attributes: ['id', 'name', 'unit'] }]
+      include: {
+        facility: { select: { id: true, name: true } },
+        materialProfiles: {
+          include: { material: { select: { id: true, name: true, unit: true } } }
         }
-      ],
-      order: [['name', 'ASC']]
+      },
+      orderBy: { name: 'asc' }
     });
-
     res.json({ success: true, data: routes });
   } catch (err) {
     next(err);
@@ -85,76 +77,79 @@ const getRoutes = async (req, res, next) => {
 };
 
 const createRoute = async (req, res, next) => {
-  const t = await sequelize.transaction();
   try {
     const { profiles, ...routeData } = req.body;
-    const facility = await Facility.findByPk(routeData.facility_id, { transaction: t });
+    const facility = await prisma.facility.findUnique({ where: { id: routeData.facility_id } });
     if (!facility) {
-      await t.rollback();
       return next(new AppError(404, 'Facility not found', 'NOT_FOUND'));
     }
 
-    const route = await TreatmentRoute.create(routeData, { transaction: t });
-
-    if (Array.isArray(profiles) && profiles.length > 0) {
-      await RouteMaterialProfile.bulkCreate(
-        profiles.map((p) => ({ ...p, route_id: route.id })),
-        { transaction: t }
-      );
-    }
-
-    await t.commit();
-    const created = await TreatmentRoute.findByPk(route.id, {
-      include: [{ model: RouteMaterialProfile, as: 'materialProfiles' }]
+    const created = await prisma.treatmentRoute.create({
+      data: {
+        ...routeData,
+        materialProfiles:
+          Array.isArray(profiles) && profiles.length > 0
+            ? { create: profiles }
+            : undefined
+      },
+      include: {
+        materialProfiles: {
+          include: { material: { select: { id: true, name: true, unit: true } } }
+        }
+      }
     });
+
     res.status(201).json({ success: true, data: created });
   } catch (err) {
-    await t.rollback();
     next(err);
   }
 };
 
 const updateRoute = async (req, res, next) => {
-  const t = await sequelize.transaction();
   try {
     const { id } = req.params;
     const { profiles, ...routeData } = req.body;
 
-    const route = await TreatmentRoute.findByPk(id, { transaction: t });
-    if (!route) {
-      await t.rollback();
+    const existingRoute = await prisma.treatmentRoute.findUnique({ where: { id } });
+    if (!existingRoute) {
       return next(new AppError(404, 'Treatment route not found', 'NOT_FOUND'));
     }
 
-    await route.update(routeData, { transaction: t });
-
-    if (Array.isArray(profiles)) {
-      for (const p of profiles) {
-        const existing = await RouteMaterialProfile.findOne({
-          where: { route_id: route.id, material_id: p.material_id },
-          transaction: t
+    await prisma.$transaction(async (tx) => {
+      if (Object.keys(routeData).length > 0) {
+        await tx.treatmentRoute.update({
+          where: { id },
+          data: routeData
         });
-        if (existing) {
-          await existing.update(p, { transaction: t });
-        } else {
-          await RouteMaterialProfile.create({ ...p, route_id: route.id }, { transaction: t });
+      }
+
+      if (Array.isArray(profiles)) {
+        for (const p of profiles) {
+          await tx.routeMaterialProfile.upsert({
+            where: {
+              route_id_material_id: {
+                route_id: id,
+                material_id: p.material_id
+              }
+            },
+            update: p,
+            create: { ...p, route_id: id }
+          });
         }
       }
-    }
-
-    await t.commit();
-    const updated = await TreatmentRoute.findByPk(route.id, {
-      include: [
-        {
-          model: RouteMaterialProfile,
-          as: 'materialProfiles',
-          include: [{ model: MaterialType, as: 'material', attributes: ['id', 'name', 'unit'] }]
-        }
-      ]
     });
+
+    const updated = await prisma.treatmentRoute.findUnique({
+      where: { id },
+      include: {
+        materialProfiles: {
+          include: { material: { select: { id: true, name: true, unit: true } } }
+        }
+      }
+    });
+
     res.json({ success: true, data: updated });
   } catch (err) {
-    await t.rollback();
     next(err);
   }
 };

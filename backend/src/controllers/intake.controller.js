@@ -1,10 +1,4 @@
-const {
-  sequelize,
-  Facility,
-  MaterialType,
-  WasteIntakeBatch,
-  WasteIntakeItem
-} = require('../models');
+const prisma = require('../config/prisma');
 const AppError = require('../utils/appError');
 
 const getIntakes = async (req, res, next) => {
@@ -14,24 +8,21 @@ const getIntakes = async (req, res, next) => {
     if (req.query.data_source) where.data_source = req.query.data_source;
     if (req.query.intake_date) where.intake_date = req.query.intake_date;
 
-    const batches = await WasteIntakeBatch.findAll({
+    const batches = await prisma.wasteIntakeBatch.findMany({
       where,
-      include: [
-        { model: Facility, as: 'facility', attributes: ['id', 'name'] },
-        {
-          model: WasteIntakeItem,
-          as: 'items',
-          include: [{ model: MaterialType, as: 'material', attributes: ['id', 'name', 'unit'] }]
+      include: {
+        facility: { select: { id: true, name: true } },
+        items: {
+          include: { material: { select: { id: true, name: true, unit: true } } }
         }
-      ],
-      order: [['intake_date', 'DESC'], ['created_at', 'DESC']]
+      },
+      orderBy: [{ intake_date: 'desc' }, { created_at: 'desc' }]
     });
 
-    const formatted = batches.map((b) => {
-      const json = b.toJSON();
-      json.total_weight_kg = json.items.reduce((sum, item) => sum + Number(item.quantity_kg), 0);
-      return json;
-    });
+    const formatted = batches.map((b) => ({
+      ...b,
+      total_weight_kg: (b.items || []).reduce((sum, item) => sum + Number(item.quantity_kg), 0)
+    }));
 
     res.json({ success: true, data: formatted });
   } catch (err) {
@@ -41,41 +32,41 @@ const getIntakes = async (req, res, next) => {
 
 const getIntakeById = async (req, res, next) => {
   try {
-    const batch = await WasteIntakeBatch.findByPk(req.params.id, {
-      include: [
-        { model: Facility, as: 'facility', attributes: ['id', 'name', 'location'] },
-        {
-          model: WasteIntakeItem,
-          as: 'items',
-          include: [{ model: MaterialType, as: 'material', attributes: ['id', 'name', 'unit'] }]
+    const batch = await prisma.wasteIntakeBatch.findUnique({
+      where: { id: req.params.id },
+      include: {
+        facility: { select: { id: true, name: true, location: true } },
+        items: {
+          include: { material: { select: { id: true, name: true, unit: true } } }
         }
-      ]
+      }
     });
 
     if (!batch) {
       return next(new AppError(404, 'Intake batch not found', 'NOT_FOUND'));
     }
 
-    const json = batch.toJSON();
-    json.total_weight_kg = json.items.reduce((sum, item) => sum + Number(item.quantity_kg), 0);
-    res.json({ success: true, data: json });
+    res.json({
+      success: true,
+      data: {
+        ...batch,
+        total_weight_kg: (batch.items || []).reduce((sum, item) => sum + Number(item.quantity_kg), 0)
+      }
+    });
   } catch (err) {
     next(err);
   }
 };
 
 const createIntake = async (req, res, next) => {
-  const t = await sequelize.transaction();
   try {
     const { facility_id, batch_code, intake_date, data_source, notes, items } = req.body;
 
-    const facility = await Facility.findByPk(facility_id, { transaction: t });
+    const facility = await prisma.facility.findUnique({ where: { id: facility_id } });
     if (!facility) {
-      await t.rollback();
       return next(new AppError(404, 'Facility not found', 'NOT_FOUND'));
     }
 
-    // Merge duplicate material_id entries cleanly
     const mergedMap = new Map();
     for (const item of items) {
       mergedMap.set(
@@ -84,45 +75,38 @@ const createIntake = async (req, res, next) => {
       );
     }
 
-    const generatedCode =
-      batch_code || `WF-${Date.now().toString().slice(-6)}`;
+    const generatedCode = batch_code || `WF-${Date.now().toString().slice(-6)}`;
 
-    const batch = await WasteIntakeBatch.create(
-      {
+    const created = await prisma.wasteIntakeBatch.create({
+      data: {
         facility_id,
         created_by: req.user?.id || null,
         batch_code: generatedCode,
         intake_date,
         data_source,
-        notes: notes || null
-      },
-      { transaction: t }
-    );
-
-    const itemRows = Array.from(mergedMap.entries()).map(([material_id, quantity_kg]) => ({
-      batch_id: batch.id,
-      material_id,
-      quantity_kg
-    }));
-
-    await WasteIntakeItem.bulkCreate(itemRows, { transaction: t });
-    await t.commit();
-
-    const created = await WasteIntakeBatch.findByPk(batch.id, {
-      include: [
-        {
-          model: WasteIntakeItem,
-          as: 'items',
-          include: [{ model: MaterialType, as: 'material', attributes: ['id', 'name', 'unit'] }]
+        notes: notes || null,
+        items: {
+          create: Array.from(mergedMap.entries()).map(([material_id, quantity_kg]) => ({
+            material_id,
+            quantity_kg
+          }))
         }
-      ]
+      },
+      include: {
+        items: {
+          include: { material: { select: { id: true, name: true, unit: true } } }
+        }
+      }
     });
 
-    const json = created.toJSON();
-    json.total_weight_kg = json.items.reduce((sum, item) => sum + Number(item.quantity_kg), 0);
-    res.status(201).json({ success: true, data: json });
+    res.status(201).json({
+      success: true,
+      data: {
+        ...created,
+        total_weight_kg: (created.items || []).reduce((sum, item) => sum + Number(item.quantity_kg), 0)
+      }
+    });
   } catch (err) {
-    await t.rollback();
     next(err);
   }
 };

@@ -1,0 +1,208 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  admin
+  operator
+}
+
+enum PeriodKey {
+  day
+  week
+  month
+}
+
+enum DataSource {
+  synthetic
+  field
+}
+
+enum SolverStatus {
+  optimal
+  feasible
+  infeasible
+  unbounded
+  error
+}
+
+enum AiValidationStatus {
+  valid
+  invalid
+  failed
+}
+
+model User {
+  id               String            @id @default(uuid()) @db.Uuid
+  name             String            @db.VarChar(100)
+  email            String            @unique @db.VarChar(150)
+  password_hash    String            @db.VarChar(255)
+  role             UserRole          @default(operator)
+  is_active        Boolean           @default(true)
+  created_at       DateTime          @default(now())
+  updated_at       DateTime          @updatedAt
+  intakeBatches    WasteIntakeBatch[]
+  optimizationRuns OptimizationRun[]
+  aiAnalyses       AiAnalysis[]
+
+  @@map("users")
+}
+
+model Facility {
+  id              String             @id @default(uuid()) @db.Uuid
+  name            String             @db.VarChar(150)
+  location        String?            @db.VarChar(255)
+  created_at      DateTime           @default(now())
+  updated_at      DateTime           @updatedAt
+  treatmentRoutes TreatmentRoute[]
+  intakeBatches   WasteIntakeBatch[]
+
+  @@map("facilities")
+}
+
+model MaterialType {
+  id            String                   @id @default(uuid()) @db.Uuid
+  name          String                   @unique @db.VarChar(100)
+  unit          String                   @default("kg") @db.VarChar(20)
+  description   String?                  @db.Text
+  created_at    DateTime                 @default(now())
+  updated_at    DateTime                 @updatedAt
+  routeProfiles RouteMaterialProfile[]
+  intakeItems   WasteIntakeItem[]
+  allocations   OptimizationAllocation[]
+
+  @@map("material_types")
+}
+
+model TreatmentRoute {
+  id               String                   @id @default(uuid()) @db.Uuid
+  facility_id      String                   @db.Uuid
+  name             String                   @db.VarChar(120)
+  description      String?                  @db.Text
+  capacity_kg      Float
+  period_key       PeriodKey                @default(day)
+  is_active        Boolean                  @default(true)
+  created_at       DateTime                 @default(now())
+  updated_at       DateTime                 @updatedAt
+  facility         Facility                 @relation(fields: [facility_id], references: [id], onDelete: Cascade)
+  materialProfiles RouteMaterialProfile[]
+  allocations      OptimizationAllocation[]
+
+  @@map("treatment_routes")
+}
+
+model RouteMaterialProfile {
+  id             String         @id @default(uuid()) @db.Uuid
+  route_id       String         @db.Uuid
+  material_id    String         @db.Uuid
+  is_compatible  Boolean        @default(false)
+  cost_per_kg    Float          @default(0)
+  recovery_yield Float          @default(0)
+  residual_yield Float          @default(0)
+  created_at     DateTime       @default(now())
+  updated_at     DateTime       @updatedAt
+  route          TreatmentRoute @relation(fields: [route_id], references: [id], onDelete: Cascade)
+  material       MaterialType   @relation(fields: [material_id], references: [id], onDelete: Cascade)
+
+  @@unique([route_id, material_id])
+  @@map("route_material_profiles")
+}
+
+model WasteIntakeBatch {
+  id               String            @id @default(uuid()) @db.Uuid
+  facility_id      String            @db.Uuid
+  created_by       String?           @db.Uuid
+  batch_code       String            @unique @db.VarChar(50)
+  intake_date      String            @db.VarChar(20)
+  data_source      DataSource        @default(synthetic)
+  notes            String?           @db.Text
+  created_at       DateTime          @default(now())
+  updated_at       DateTime          @updatedAt
+  facility         Facility          @relation(fields: [facility_id], references: [id], onDelete: Cascade)
+  creator          User?             @relation(fields: [created_by], references: [id], onDelete: SetNull)
+  items            WasteIntakeItem[]
+  optimizationRuns OptimizationRun[]
+
+  @@map("waste_intake_batches")
+}
+
+model WasteIntakeItem {
+  id          String           @id @default(uuid()) @db.Uuid
+  batch_id    String           @db.Uuid
+  material_id String           @db.Uuid
+  quantity_kg Float
+  created_at  DateTime         @default(now())
+  updated_at  DateTime         @updatedAt
+  batch       WasteIntakeBatch @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+  material    MaterialType     @relation(fields: [material_id], references: [id], onDelete: Restrict)
+
+  @@unique([batch_id, material_id])
+  @@map("waste_intake_items")
+}
+
+model OptimizationRun {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  batch_id           String                   @db.Uuid
+  created_by         String?                  @db.Uuid
+  status             SolverStatus
+  weights            Json
+  metrics            Json?
+  baseline_metrics   Json?
+  validation_summary Json?
+  input_snapshot     Json
+  result_snapshot    Json?
+  solver_version     String?                  @db.VarChar(50)
+  runtime_ms         Int?
+  error_message      String?                  @db.Text
+  created_at         DateTime                 @default(now())
+  updated_at         DateTime                 @updatedAt
+  batch              WasteIntakeBatch         @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+  creator            User?                    @relation(fields: [created_by], references: [id], onDelete: SetNull)
+  allocations        OptimizationAllocation[]
+  aiAnalyses         AiAnalysis[]
+
+  @@map("optimization_runs")
+}
+
+model OptimizationAllocation {
+  id                 String          @id @default(uuid()) @db.Uuid
+  run_id             String          @db.Uuid
+  material_id        String          @db.Uuid
+  route_id           String          @db.Uuid
+  allocated_kg       Float
+  parameter_snapshot Json
+  created_at         DateTime        @default(now())
+  updated_at         DateTime        @updatedAt
+  run                OptimizationRun @relation(fields: [run_id], references: [id], onDelete: Cascade)
+  material           MaterialType    @relation(fields: [material_id], references: [id], onDelete: Restrict)
+  route              TreatmentRoute  @relation(fields: [route_id], references: [id], onDelete: Restrict)
+
+  @@map("optimization_allocations")
+}
+
+model AiAnalysis {
+  id                String             @id @default(uuid()) @db.Uuid
+  run_id            String             @db.Uuid
+  requested_by      String?            @db.Uuid
+  provider          String             @default("gemini") @db.VarChar(50)
+  model             String?            @db.VarChar(100)
+  prompt_version    String?            @db.VarChar(50)
+  input_json        Json
+  output_json       Json?
+  validation_status AiValidationStatus @default(failed)
+  latency_ms        Int?
+  error_code        String?            @db.VarChar(80)
+  error_message     String?            @db.Text
+  created_at        DateTime           @default(now())
+  updated_at        DateTime           @updatedAt
+  run               OptimizationRun    @relation(fields: [run_id], references: [id], onDelete: Cascade)
+  requester         User?              @relation(fields: [requested_by], references: [id], onDelete: SetNull)
+
+  @@map("ai_analyses")
+}
