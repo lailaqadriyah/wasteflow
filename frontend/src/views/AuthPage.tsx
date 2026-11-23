@@ -1,24 +1,28 @@
 import { useState } from "react";
-import { ArrowLeft, LogIn, UserPlus } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { useStore } from "../lib/store";
-import { Btn, Card, Field, InlineAlert, inputCls } from "../ui";
+import { Btn, InlineAlert, inputCls } from "../ui";
 import wasteflowMark from "../assets/wasteflow-mark.png";
+import facilityPavilionImg from "../assets/facility-pavilion.jpg";
 
 export function AuthPage() {
   const { authMode, setAuthMode, closeAuth, login, register } = useStore();
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("admin@wasteflow.id");
-  const [password, setPassword] = useState("Password123!");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState<"operator" | "admin">("operator");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const isLogin = authMode === "login";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setLoading(true);
     try {
-      if (authMode === "login") {
+      if (isLogin) {
         await login(email.trim(), password);
       } else {
         await register(name.trim(), email.trim(), password, role);
@@ -31,40 +35,84 @@ export function AuthPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-rail px-4 py-10">
-      <div className="view-enter w-full max-w-md space-y-6">
-        <div className="flex flex-col items-center text-center">
-          <div className="flex items-center gap-2.5">
-            <img src={wasteflowMark} alt="" aria-hidden className="h-11 w-auto object-contain" />
-            <span className="text-[24px] font-medium leading-none tracking-[-0.025em]">
+    <div className="grid min-h-screen bg-paper lg:grid-cols-2">
+      {/* Left: Form */}
+      <div className="flex flex-col justify-center px-6 py-10 sm:px-12 lg:px-16">
+        <div className="view-enter mx-auto w-full max-w-[420px]">
+          {/* Brand */}
+          <button
+            type="button"
+            onClick={closeAuth}
+            title="Kembali ke Dashboard"
+            className="inline-flex items-center gap-2.5 text-start"
+          >
+            <img src={wasteflowMark} alt="" aria-hidden className="h-9 w-auto object-contain" />
+            <span className="text-[20px] font-medium leading-none tracking-[-0.025em]">
               <span className="text-ink">Waste</span>
               <span className="text-deep-forest">Flow</span>
             </span>
-          </div>
-          <p className="mt-2 text-[14px] text-slate">
-            {authMode === "login"
-              ? "Masuk untuk mengakses sistem pendukung keputusan TPS3R"
-              : "Buat akun pengelola atau operator TPS3R"}
-          </p>
-        </div>
+          </button>
 
-        <Card>
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Heading & mode switch */}
+          <h1 className="mt-8 text-[32px] font-semibold leading-tight tracking-[-0.025em] text-ink sm:text-[36px]">
+            {isLogin ? "Selamat Datang" : "Register"}
+          </h1>
+          <p className="mt-2 text-[14px] text-slate">
+            {isLogin ? (
+              <>
+                Belum punya akun?{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode("register");
+                    setError("");
+                  }}
+                  className="font-medium text-deep-forest underline underline-offset-4"
+                >
+                  Daftar disini
+                </button>
+              </>
+            ) : (
+              <>
+                Sudah punya akun?{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode("login");
+                    setError("");
+                  }}
+                  className="font-medium text-deep-forest underline underline-offset-4"
+                >
+                  Masuk disini
+                </button>
+              </>
+            )}
+          </p>
+
+          {/* Form */}
+          <form onSubmit={handleSubmit} className="mt-8 space-y-5">
             {error && <InlineAlert title={error} />}
 
-            {authMode === "register" && (
+            {!isLogin && (
               <>
-                <Field label="Nama Lengkap" htmlFor="auth-name" required>
+                <div>
+                  <label htmlFor="auth-name" className="eyebrow mb-1.5 block text-slate">
+                    Nama Lengkap
+                  </label>
                   <input
                     id="auth-name"
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Contoh: Budi Santoso"
+                    placeholder="Masukkan nama lengkap"
                     className={inputCls}
                   />
-                </Field>
-                <Field label="Peran (Role)" htmlFor="auth-role" required>
+                </div>
+
+                <div>
+                  <label htmlFor="auth-role" className="eyebrow mb-1.5 block text-slate">
+                    Peran
+                  </label>
                   <select
                     id="auth-role"
                     value={role}
@@ -74,126 +122,75 @@ export function AuthPage() {
                     <option value="operator">Operator TPS3R</option>
                     <option value="admin">Admin / Evaluator</option>
                   </select>
-                </Field>
+                </div>
               </>
             )}
 
-            <Field label="Email" htmlFor="auth-email" required>
+            <div>
+              <label htmlFor="auth-email" className="eyebrow mb-1.5 block text-slate">
+                Email
+              </label>
               <input
                 id="auth-email"
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="nama@wasteflow.id"
+                placeholder="example@gmail.com"
                 className={inputCls}
               />
-            </Field>
+            </div>
 
-            <Field label="Kata Sandi" htmlFor="auth-password" required>
-              <input
-                id="auth-password"
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimal 6 karakter"
-                className={inputCls}
-              />
-            </Field>
-
-            <Btn
-              type="submit"
-              disabled={loading}
-              className="w-full"
-              leading={
-                authMode === "login" ? (
-                  <LogIn className="size-4" strokeWidth={1.5} />
-                ) : (
-                  <UserPlus className="size-4" strokeWidth={1.5} />
-                )
-              }
-            >
-              {loading
-                ? "Memproses..."
-                : authMode === "login"
-                  ? "Masuk ke Dashboard"
-                  : "Buat Akun"}
-            </Btn>
-
-            {authMode === "login" && (
-              <div className="rounded-xl border border-line bg-rail p-3 text-[12px] text-slate">
-                <p className="font-medium text-ink">Akun Demo Seeder:</p>
-                <div className="mt-1.5 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmail("admin@wasteflow.id");
-                      setPassword("Password123!");
-                    }}
-                    className="rounded-lg border border-line bg-paper px-2.5 py-1 hover:border-sage-leaf"
-                  >
-                    Admin (admin@wasteflow.id)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmail("operator@wasteflow.id");
-                      setPassword("Password123!");
-                    }}
-                    className="rounded-lg border border-line bg-paper px-2.5 py-1 hover:border-sage-leaf"
-                  >
-                    Operator (operator@wasteflow.id)
-                  </button>
-                </div>
+            <div>
+              <label htmlFor="auth-password" className="eyebrow mb-1.5 block text-slate">
+                Kata Sandi
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  id="auth-password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="@#*% "
+                  className={`${inputCls} pe-12`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+                  className="absolute end-0 inset-y-1.5 flex w-11 items-center justify-center border-s border-line text-slate hover:text-ink"
+                >
+                  {showPassword ? (
+                    <EyeOff className="size-4" strokeWidth={1.75} />
+                  ) : (
+                    <Eye className="size-4" strokeWidth={1.75} />
+                  )}
+                </button>
               </div>
-            )}
+            </div>
 
-            <p className="pt-1 text-center text-[13px] text-slate">
-              {authMode === "login" ? (
-                <>
-                  Belum punya akun?{" "}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode("register");
-                      setError("");
-                    }}
-                    className="font-medium text-deep-forest underline underline-offset-4"
-                  >
-                    Daftar di sini
-                  </button>
-                </>
-              ) : (
-                <>
-                  Sudah punya akun?{" "}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode("login");
-                      setError("");
-                    }}
-                    className="font-medium text-deep-forest underline underline-offset-4"
-                  >
-                    Masuk di sini
-                  </button>
-                </>
-              )}
-            </p>
+            <div className="pt-2">
+              <Btn type="submit" disabled={loading} className="min-h-12 w-full rounded-full">
+                {loading
+                  ? "Memproses..."
+                  : isLogin
+                    ? "Masuk ke Dashboard"
+                    : "Buat Akun"}
+              </Btn>
+            </div>
           </form>
-        </Card>
-
-        <div className="text-center">
-          <Btn
-            variant="text"
-            size="sm"
-            onClick={closeAuth}
-            leading={<ArrowLeft className="size-4" strokeWidth={1.5} />}
-          >
-            Kembali ke Dashboard
-          </Btn>
         </div>
+      </div>
+
+      {/* Right: Illustration */}
+      <div className="relative hidden overflow-hidden rounded-s-[28px] bg-[#E8F5EE] lg:block">
+        <img
+          src={facilityPavilionImg}
+          alt="Ilustrasi fasilitas pengolahan sampah TPS3R WasteFlow"
+          className="h-full w-full object-cover object-center"
+        />
       </div>
     </div>
   );
