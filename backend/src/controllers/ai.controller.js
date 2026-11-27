@@ -56,34 +56,49 @@ const requestAnalysis = async (req, res, next) => {
       ...routesSummary.map((r) => `route_utilization:${r.route_id}`)
     ];
 
+    const intakeDate = String(run.batch?.intake_date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const baseline = run.baseline_metrics
+      ? {
+          status: 'feasible',
+          total_cost_rp: Number(run.baseline_metrics.total_cost_rp || 0),
+          recovered_kg: Number(run.baseline_metrics.recovered_kg || 0),
+          residual_kg: Number(run.baseline_metrics.residual_kg || 0)
+        }
+      : null;
+
     const aiPayload = {
       run_id: run.id,
       batch_id: run.batch_id,
       facility: {
-        facility_id: run.batch?.facility_id,
-        facility_name: run.batch?.facility?.name
+        facility_id: run.batch?.facility_id || 'default-facility',
+        facility_name: run.batch?.facility?.name || 'TPS3R Demo'
       },
       data_source: run.batch?.data_source || 'synthetic',
       period: {
-        start: run.batch?.intake_date,
-        end: run.batch?.intake_date,
+        start: intakeDate,
+        end: intakeDate,
         capacity_period: snapshotRoutes[0]?.period_key || 'day'
       },
       solver: {
-        status: run.status,
-        version: run.solver_version
+        status: run.status === 'optimal' ? 'Optimal' : 'Feasible',
+        name: 'PuLP',
+        version: run.solver_version || null
       },
       weights: run.weights,
       metrics: run.metrics,
       routes: routesSummary,
       allocations: (run.allocations || []).map((a) => ({
         material_id: a.material_id,
-        material_name: a.material?.name,
+        material_name: a.material?.name || 'Material',
         route_id: a.route_id,
         allocated_kg: Number(a.allocated_kg)
       })),
-      baseline_metrics: run.baseline_metrics,
-      validation: run.validation_summary,
+      baseline_metrics: baseline,
+      validation: {
+        mass_balance_error_kg: Number(run.validation_summary?.mass_balance_error_kg || 0),
+        capacity_violations: Number(run.validation_summary?.capacity_violations || 0),
+        compatibility_violations: Number(run.validation_summary?.compatibility_violations || 0)
+      },
       evidence_catalog: evidenceCatalog
     };
 

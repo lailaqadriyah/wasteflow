@@ -4,6 +4,7 @@ const AppError = require('../utils/appError');
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || '';
 const ML_SERVICE_TIMEOUT_MS = parseInt(process.env.ML_SERVICE_TIMEOUT_MS, 10) || 30000;
 const ML_MOCK_MODE = process.env.ML_MOCK_MODE === 'true';
+const AI_MOCK_MODE = process.env.AI_MOCK_MODE === 'true';
 
 /**
  * Greedy Lowest-Cost Feasible Allocation fallback used ONLY when ML_MOCK_MODE=true
@@ -130,7 +131,7 @@ const runOptimization = async (payload) => {
 };
 
 const runAiAnalysis = async (payload) => {
-  if (ML_MOCK_MODE) {
+  if (AI_MOCK_MODE) {
     return {
       provider: 'gemini',
       model: 'mock-gemini-v1',
@@ -165,20 +166,45 @@ const runAiAnalysis = async (payload) => {
     throw new AppError(503, 'ML AI service URL is not configured (ML_SERVICE_URL)', 'AI_SERVICE_UNAVAILABLE');
   }
 
+  const start = Date.now();
   try {
-    const response = await axios.post(`${ML_SERVICE_URL}/api/v1/analyze`, payload, {
-      timeout: ML_SERVICE_TIMEOUT_MS
-    });
-    return response.data;
+    // 1. Sync immutable run snapshot to AI-WASTE-FLOW (requires ENABLE_DEV_ENDPOINTS=true)
+    const createRunRes = await axios.post(
+      `${ML_SERVICE_URL}/api/v1/optimization/runs`,
+      {
+        status: payload.solver?.status || 'Optimal',
+        data_source: payload.data_source || 'synthetic',
+        snapshot_data: payload
+      },
+      { timeout: ML_SERVICE_TIMEOUT_MS }
+    );
+    const mlRunId = createRunRes.data?.run_id;
+
+    // 2. Trigger Gemini AI analysis on AI-WASTE-FLOW
+    const response = await axios.post(
+      `${ML_SERVICE_URL}/api/v1/optimization/runs/${mlRunId}/analysis`,
+      { analysis_type: 'full' },
+      { timeout: ML_SERVICE_TIMEOUT_MS }
+    );
+    const data = response.data || {};
+    return {
+      provider: data.provider || 'gemini',
+      model: data.model || null,
+      prompt_version: data.prompt_version || 'wasteflow-ai-v1',
+      latency_ms: Date.now() - start,
+      validation_status: data.status === 'completed' ? 'valid' : 'failed',
+      output_json: data.result || null
+    };
   } catch (err) {
+    const apiErr = err.response?.data?.error;
     if (err.response?.status === 429) {
-      throw new AppError(429, 'AI provider rate limit exceeded', 'AI_RATE_LIMITED');
+      throw new AppError(429, apiErr?.message || 'AI provider rate limit exceeded', apiErr?.code || 'AI_RATE_LIMITED');
     }
     if (err.response) {
       throw new AppError(
         err.response.status >= 500 ? 502 : err.response.status,
-        err.response.data?.message || 'ML AI service returned an error',
-        'AI_SERVICE_ERROR'
+        apiErr?.message || err.response.data?.detail || err.response.data?.message || 'ML AI service returned an error',
+        apiErr?.code || 'AI_SERVICE_ERROR'
       );
     }
     throw new AppError(503, 'Unable to reach ML AI service', 'AI_SERVICE_UNAVAILABLE');
