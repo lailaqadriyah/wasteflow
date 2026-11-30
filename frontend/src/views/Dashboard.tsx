@@ -18,7 +18,7 @@ import {
   CardTitle,
   CategoryPill,
   EmptyState,
-  EvidenceChip,
+  EvidenceChips,
   KpiCard,
   LinkBtn,
   SolverBadge,
@@ -27,6 +27,7 @@ import {
   td,
   th,
 } from "../ui";
+import type { EvidenceContext } from "../lib/evidence";
 import heroDashboardImg from "../assets/hero-dashboard.png";
 import kpiIntakeImg from "../assets/kpi-intake-ledger.png";
 import kpiCompostImg from "../assets/kpi-organic-composting.png";
@@ -55,6 +56,24 @@ export default function Dashboard() {
       weights: presetWeights(r.preset),
     });
   const sortUtil = snap.util.find((u) => u.route.key === "sorting")!;
+  const dashEvidenceCtx: EvidenceContext = {
+    routes: [
+      {
+        route_id: "route-1",
+        route_name: sortUtil.route.name,
+        allocated_kg: sortUtil.used,
+        capacity_kg: sortUtil.cap,
+        utilization_rate: sortUtil.cap > 0 ? sortUtil.used / sortUtil.cap : 0,
+      },
+      {
+        route_id: "55555555-5555-4555-8555-555555555552",
+        route_name: sortUtil.route.name,
+        allocated_kg: sortUtil.used,
+        capacity_kg: sortUtil.cap,
+        utilization_rate: sortUtil.cap > 0 ? sortUtil.used / sortUtil.cap : 0,
+      },
+    ],
+  };
   const dash = "—";
 
   return (
@@ -273,8 +292,11 @@ export default function Dashboard() {
                   {fmtKg(sortUtil.cap - sortUtil.used)}. Lonjakan intake plastik atau kertas dapat
                   membuat alokasi tidak layak.
                 </p>
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <EvidenceChip>route_utilization:route-1</EvidenceChip>
+                <div className="mt-4">
+                  <EvidenceChips
+                    keys={["route_utilization:55555555-5555-4555-8555-555555555552"]}
+                    context={dashEvidenceCtx}
+                  />
                 </div>
                 <p className="mt-6 text-[12px] text-slate">
                   Interpretasi AI berdasarkan hasil solver run #WF-OPT-014 dan bobot yang dipilih.

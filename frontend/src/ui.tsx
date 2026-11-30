@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { ArrowRight, Check, CircleAlert, Sparkles, TriangleAlert } from "lucide-react";
 import type { Source } from "./lib/data";
+import { formatEvidenceKey, type EvidenceContext } from "./lib/evidence";
 import { fmtNum, parseId } from "./lib/format";
 import emptyTps3rImg from "./assets/empty-tps3r-panoramic.jpg";
 
@@ -228,11 +229,33 @@ export function FactTag({ children = "Fakta backend • PuLP" }: { children?: Re
   );
 }
 
-export function EvidenceChip({ children }: { children: ReactNode }) {
+export function EvidenceChip({ children, title }: { children: ReactNode; title?: string }) {
   return (
-    <code className="inline-flex items-center rounded-md border border-violet-200 bg-paper px-2 py-1 font-mono text-[12px] leading-4 text-ink">
+    <span
+      title={title}
+      className="inline-flex items-center rounded-md border border-violet-200 bg-paper px-2 py-1 text-[12px] font-medium leading-4 text-ink"
+    >
       {children}
-    </code>
+    </span>
+  );
+}
+
+export function EvidenceChips({
+  keys,
+  context,
+}: {
+  keys: string[];
+  context?: EvidenceContext | null;
+}) {
+  if (!keys || keys.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {keys.map((rawKey) => (
+        <EvidenceChip key={rawKey} title={rawKey}>
+          {formatEvidenceKey(rawKey, context)}
+        </EvidenceChip>
+      ))}
+    </div>
   );
 }
 

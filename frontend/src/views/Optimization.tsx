@@ -479,7 +479,7 @@ function Config() {
 /* Run Detail                                                          */
 /* ------------------------------------------------------------------ */
 function Result() {
-  const { result, batches, runs, demo, go, setOptSub, matrix, routes } = useStore();
+  const { result, batches, runs, demo, go, setOptSub, matrix, routes, generateAiAnalysis } = useStore();
   if (runs.length === 0 || batches.length === 0) {
     return (
       <EmptyState
@@ -617,7 +617,10 @@ function Result() {
             </div>
             <Btn
               variant="ai"
-              onClick={() => go("ai")}
+              onClick={() => {
+                go("ai");
+                generateAiAnalysis();
+              }}
               leading={<Sparkles className="size-4" strokeWidth={1.5} />}
             >
               Generate AI Interpretation

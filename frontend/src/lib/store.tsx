@@ -27,6 +27,7 @@ import {
   type Weights,
   presetLabel,
 } from "./data";
+import type { EvidenceContext } from "./evidence";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api/v1";
 
@@ -94,6 +95,34 @@ export interface AuthUser {
   role: "admin" | "operator";
 }
 
+export interface AiInsightResult {
+  analysis_id: string;
+  run_id: string;
+  model: string | null;
+  prompt_version: string | null;
+  created_at: string;
+  result: {
+    summary: string;
+    operational_insights: {
+      title: string;
+      finding: string;
+      evidence: string[];
+      severity: "low" | "medium" | "high";
+    }[];
+    optimization_interpretation: {
+      solver_status: string;
+      tradeoffs: { statement: string; evidence?: string[] }[];
+    };
+    recommendations: {
+      action: string;
+      rationale: string;
+      evidence: string[];
+      priority: "low" | "medium" | "high";
+    }[];
+    limitations: string[];
+  };
+}
+
 interface Store {
   view: View;
   go: (v: View) => void;
@@ -140,6 +169,10 @@ interface Store {
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string, role: "admin" | "operator") => Promise<void>;
   logout: () => void;
+  aiResult: AiInsightResult | null;
+  runSnapshot: EvidenceContext | null;
+  aiLoading: boolean;
+  generateAiAnalysis: () => Promise<boolean>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -174,6 +207,50 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [histTab, setHistTab] = useState<HistTab>("runs");
   const [toast, setToast] = useState<string | null>(null);
   const [navOpen, setNavOpen] = useState(false);
+  const [aiResult, setAiResult] = useState<AiInsightResult | null>(null);
+  const [runSnapshot, setRunSnapshot] = useState<EvidenceContext | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const latestRunUuidRef = useRef<string | null>(null);
+
+  const loadRunSnapshot = useCallback(async (runId: string): Promise<EvidenceContext | null> => {
+    try {
+      const r = await apiFetch<any>(`/optimization/runs/${runId}`);
+      const snapRoutes = r.input_snapshot?.routes || [];
+      const allocs = r.allocations || [];
+      const routeUsage: Record<string, number> = {};
+      for (const a of allocs) {
+        routeUsage[a.route_id] = (routeUsage[a.route_id] || 0) + Number(a.allocated_kg);
+      }
+      const ctx: EvidenceContext = {
+        solver: { status: r.status === "optimal" ? "Optimal" : r.status === "feasible" ? "Feasible" : r.status },
+        weights: r.weights,
+        metrics: r.metrics,
+        baseline_metrics: r.baseline_metrics,
+        validation: r.validation_summary,
+        routes: snapRoutes.map((sr: any) => {
+          const allocated = Number((routeUsage[sr.route_id] || 0).toFixed(2));
+          const cap = Number(sr.capacity_kg || 0);
+          return {
+            route_id: sr.route_id,
+            route_name: sr.route_name,
+            allocated_kg: allocated,
+            capacity_kg: cap,
+            utilization_rate: cap > 0 ? Number((allocated / cap).toFixed(4)) : 0,
+          };
+        }),
+        allocations: allocs.map((a: any) => ({
+          material_id: a.material_id,
+          material_name: a.material?.name || "Material",
+          route_id: a.route_id,
+          allocated_kg: Number(a.allocated_kg),
+        })),
+      };
+      setRunSnapshot(ctx);
+      return ctx;
+    } catch {
+      return null;
+    }
+  }, []);
   const [authOpen, setAuthOpen] = useState(() => {
     const p = window.location.pathname;
     return p === "/login" || p === "/register";
@@ -312,6 +389,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
 
         if (apiRuns.length > 0) {
+          latestRunUuidRef.current = apiRuns[0].id;
           const mappedRuns: Run[] = apiRuns.map((r) => ({
             id: r.id.slice(0, 12).toUpperCase(),
             date: new Date(r.created_at).toLocaleDateString("id-ID", {
@@ -345,6 +423,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               status: a.validation_status === "valid" ? "ok" : "skipped",
             })),
           );
+          const validLatest = apiAi.find((a) => a.validation_status === "valid");
+          if (validLatest) {
+            apiFetch<any>(`/ai/analyses/${validLatest.id}`)
+              .then((detail) => {
+                if (active && detail?.output_json) {
+                  setAiResult({
+                    analysis_id: detail.id,
+                    run_id: detail.run_id,
+                    model: detail.model,
+                    prompt_version: detail.prompt_version,
+                    created_at: detail.created_at,
+                    result: detail.output_json,
+                  });
+                  loadRunSnapshot(detail.run_id);
+                }
+              })
+              .catch(() => {});
+          }
         }
       } catch {
         // Backend offline: keep Figma Make initial prototype data silently
@@ -412,7 +508,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (backendReadyRef.current) {
         const batchUuid = batchUuidMapRef.current[r.batchId];
         if (batchUuid) {
-          apiFetch("/optimization/run", {
+          apiFetch<{ run_id: string }>("/optimization/run", {
             method: "POST",
             body: JSON.stringify({
               batch_id: batchUuid,
@@ -422,7 +518,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 residual: Number((weights.w3 / 100).toFixed(4)),
               },
             }),
-          }).catch((err) => notify(`Run tersimpan lokal; server: ${err.message}`));
+          })
+            .then((created) => {
+              if (created?.run_id) latestRunUuidRef.current = created.run_id;
+            })
+            .catch((err) => notify(`Run tersimpan lokal; server: ${err.message}`));
         }
       }
     },
@@ -569,6 +669,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     notify("Anda telah keluar");
   }, [notify]);
 
+  const generateAiAnalysis = useCallback(async () => {
+    const runUuid = latestRunUuidRef.current;
+    if (!backendReadyRef.current || !runUuid) {
+      notify("Jalankan optimasi terlebih dahulu agar AI dapat menganalisis snapshot server.");
+      return false;
+    }
+    setAiLoading(true);
+    try {
+      const res = await apiFetch<AiInsightResult>(`/optimization/runs/${runUuid}/analysis`, {
+        method: "POST",
+        body: JSON.stringify({ analysis_type: "full" }),
+      });
+      setAiResult(res);
+      loadRunSnapshot(res.run_id);
+      setAnalyses((prev) => [
+        {
+          id: res.analysis_id.slice(0, 10).toUpperCase(),
+          runId: res.run_id.slice(0, 12).toUpperCase(),
+          date: new Date(res.created_at).toLocaleDateString("id-ID", {
+            day: "2-digit",
+            month: "short",
+          }),
+          model: res.model || "Gemini",
+          status: "ok",
+        },
+        ...prev,
+      ]);
+      notify("Analisis AI Gemini berhasil dibuat!");
+      return true;
+    } catch (err: any) {
+      notify(`Gagal meminta analisis AI: ${err.message}`);
+      return false;
+    } finally {
+      setAiLoading(false);
+    }
+  }, [notify]);
+
   return (
     <Ctx.Provider
       value={{
@@ -617,6 +754,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         login,
         register,
         logout,
+        aiResult,
+        runSnapshot,
+        aiLoading,
+        generateAiAnalysis,
       }}
     >
       {children}
