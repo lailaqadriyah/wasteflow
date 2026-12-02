@@ -41,6 +41,63 @@ export function snapshot(total: number, routes: RouteCfg[]) {
 }
 export type Snapshot = ReturnType<typeof snapshot>;
 
+export function buildLiveSnapshot(runDetail: any, routes: RouteCfg[]): Snapshot | null {
+  if (!runDetail?.metrics) return null;
+  const m = runDetail.metrics;
+  const b = runDetail.baseline_metrics || m;
+  const kpi = {
+    cost: Number(m.total_cost_rp || 0),
+    rec: Number(m.recovered_kg || 0),
+    res: Number(m.residual_kg || 0),
+    total: Number(m.total_input_kg || 0),
+  };
+  const base = {
+    cost: Number(b.total_cost_rp || 0),
+    rec: Number(b.recovered_kg || 0),
+    res: Number(b.residual_kg || 0),
+  };
+
+  const routeKeyById = new Map<string, RouteCfg["key"]>();
+  for (const r of routes) routeKeyById.set(r.id, r.key);
+
+  const alloc = (runDetail.allocations || []).map((a: any) => {
+    const kg = Number(a.allocated_kg || 0);
+    const ps = a.parameter_snapshot || {};
+    const matNameStr = (a.material?.name || "").toLowerCase();
+    const matKey = matNameStr.includes("organik")
+      ? "organik"
+      : matNameStr.includes("plastik")
+        ? "plastik"
+        : matNameStr.includes("kertas") || matNameStr.includes("kardus")
+          ? "kertas"
+          : "residu";
+    const rNameStr = (a.route?.name || "").toLowerCase();
+    const rKey =
+      routeKeyById.get(a.route_id) ||
+      (rNameStr.includes("kompos") || rNameStr.includes("compost")
+        ? "composting"
+        : rNameStr.includes("pilah") || rNameStr.includes("sort")
+          ? "sorting"
+          : "residual");
+    return {
+      mat: matKey,
+      route: rKey,
+      kg,
+      rec: kg * Number(ps.recovery_yield || 0),
+      res: kg * Number(ps.residual_yield || 0),
+      cost: kg * Number(ps.cost_per_kg || 0),
+    };
+  });
+
+  const util = routes.map((r) => ({
+    route: r,
+    used: alloc.filter((a: any) => a.route === r.key).reduce((s: number, a: any) => s + a.kg, 0),
+    cap: r.capacity,
+  }));
+
+  return { kpi, base, alloc, util };
+}
+
 /* ---------- Allocation table ---------- */
 export function AllocationTable({ snap }: { snap: Snapshot }) {
   const { alloc, kpi } = snap;

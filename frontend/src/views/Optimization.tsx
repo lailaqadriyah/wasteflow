@@ -458,7 +458,7 @@ function Config() {
 /* Langkah 2: Hasil Alokasi                                            */
 /* ------------------------------------------------------------------ */
 function Result() {
-  const { result, batches, runs, demo, go, setOptSub, matrix, routes, generateAiAnalysis } = useStore();
+  const { result, batches, runs, demo, go, setOptSub, matrix, routes, generateAiAnalysis, liveSnap } = useStore();
   if (runs.length === 0 || batches.length === 0) {
     return (
       <EmptyState
@@ -479,7 +479,7 @@ function Result() {
   const batch = batches.find((b) => b.id === result.batchId) ?? batches[0];
   const infeasible = demo === "infeasible" || result.forceInfeasible;
   const src = run && run.batchId === batch.id ? run.source : batch.source;
-  const snap = snapshot(batchTotal(batch), routes);
+  const snap = liveSnap ?? snapshot(batchTotal(batch), routes);
   const { kpi } = snap;
 
   const strip = (

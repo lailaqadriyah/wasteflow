@@ -51,10 +51,11 @@ export default function Dashboard() {
     routes,
     matrix,
     demo,
+    liveSnap,
   } = useStore();
   const batch = batches.find((b) => b.id === "WF-001") ?? batches[0];
   const isEmpty = !batch || runs.length === 0;
-  const snap = snapshot(batch ? batchTotal(batch) : 0, routes);
+  const snap = liveSnap ?? snapshot(batch ? batchTotal(batch) : 0, routes);
   const { kpi, base } = snap;
   const infeasible = demo === "infeasible";
   const issues = diagnose(batch, matrix, routes);

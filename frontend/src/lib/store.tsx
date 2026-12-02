@@ -31,6 +31,7 @@ import {
   presetLabel,
 } from "./data";
 import type { EvidenceContext } from "./evidence";
+import { buildLiveSnapshot, type Snapshot } from "../shared";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api/v1";
 
@@ -178,6 +179,7 @@ interface Store {
   setNavOpen: (b: boolean) => void;
   aiResult: AiInsightResult | null;
   runSnapshot: EvidenceContext | null;
+  liveSnap: Snapshot | null;
   aiLoading: boolean;
   generateAiAnalysis: () => Promise<boolean>;
 }
@@ -234,6 +236,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [navOpen, setNavOpen] = useState(false);
   const [aiResult, setAiResult] = useState<AiInsightResult | null>(null);
   const [runSnapshot, setRunSnapshot] = useState<EvidenceContext | null>(null);
+  const [liveSnap, setLiveSnap] = useState<Snapshot | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const timer = useRef<number | undefined>(undefined);
 
@@ -241,6 +244,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const matIdMapRef = useRef<Record<string, string>>({});
   const routeIdMapRef = useRef<Partial<Record<RouteKey, string>>>({});
   const batchUuidMapRef = useRef<Record<string, string>>({});
+  const runUuidMapRef = useRef<Record<string, string>>({});
+  const routesRef = useRef<RouteCfg[]>(INITIAL_ROUTES);
   const latestRunUuidRef = useRef<string | null>(null);
   const backendReadyRef = useRef(false);
 
@@ -305,6 +310,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         })),
       };
       setRunSnapshot(ctx);
+      const builtSnap = buildLiveSnapshot(r, routesRef.current);
+      if (builtSnap) setLiveSnap(builtSnap);
       return ctx;
     } catch {
       return null;
@@ -356,6 +363,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             };
           });
           routeIdMapRef.current = rMap;
+          routesRef.current = mappedRoutes;
           setRoutesState(mappedRoutes);
 
           const mappedMatrix: MatrixRow[] = [];
@@ -399,14 +407,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
         if (apiRuns.length > 0) {
           latestRunUuidRef.current = apiRuns[0].id;
-          setRuns(
-            apiRuns.map((r) => ({
-              id: r.id.slice(0, 12).toUpperCase(),
+          const rUuidMap: Record<string, string> = {};
+          const mappedRuns = apiRuns.map((r) => {
+            const shortId = r.id.slice(0, 12).toUpperCase();
+            rUuidMap[shortId] = r.id;
+            return {
+              id: shortId,
               date: new Date(r.created_at).toLocaleDateString("id-ID", {
                 day: "2-digit",
                 month: "short",
               }),
-              status: r.status === "infeasible" || r.status === "error" ? "infeasible" : "optimal",
+              status: (r.status === "infeasible" || r.status === "error" ? "infeasible" : "optimal") as
+                | "optimal"
+                | "infeasible",
               preset: r.weights
                 ? presetLabel({
                     w1: Math.round((r.weights.cost || 0) * 100),
@@ -414,10 +427,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                     w3: Math.round((r.weights.residual || 0) * 100),
                   })
                 : "Seimbang",
-              source: r.batch?.data_source || "synthetic",
+              source: (r.batch?.data_source || "synthetic") as Source,
               batchId: r.batch?.batch_code || r.batch_id,
-            })),
-          );
+            };
+          });
+          runUuidMapRef.current = rUuidMap;
+          setRuns(mappedRuns);
+          loadRunSnapshot(apiRuns[0].id);
         }
 
         if (apiAi.length > 0) {
@@ -656,7 +672,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             }),
           })
             .then((created) => {
-              if (created?.run_id) latestRunUuidRef.current = created.run_id;
+              if (created?.run_id) {
+                latestRunUuidRef.current = created.run_id;
+                runUuidMapRef.current[r.id] = created.run_id;
+                loadRunSnapshot(created.run_id);
+              }
             })
             .catch((err) => notify(`Run tersimpan lokal; server: ${err.message}`));
         }
@@ -774,9 +794,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (r: ResultCtx) => {
       setResult(r);
       setOptSub("result");
+      const uuid = runUuidMapRef.current[r.runId];
+      if (uuid) loadRunSnapshot(uuid);
       go("optimization");
     },
-    [go],
+    [go, loadRunSnapshot],
   );
 
   return (
@@ -831,6 +853,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setNavOpen,
         aiResult,
         runSnapshot,
+        liveSnap,
         aiLoading,
         generateAiAnalysis,
       }}
