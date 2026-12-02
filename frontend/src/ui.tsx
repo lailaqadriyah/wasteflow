@@ -20,6 +20,7 @@ export type Tone =
   | "violet"
   | "lavender"
   | "blush"
+  | "info"
   | "danger";
 
 // Every surface carries a 1px hairline so it never dissolves into the white canvas.
@@ -32,6 +33,7 @@ const toneSurface: Record<Tone, string> = {
   violet: "bg-violet-50 border-violet-200",
   lavender: "bg-lavender border-violet-200",
   blush: "bg-blush border-petal",
+  info: "bg-[#EFF6FF] border-[#BFDBFE]",
   danger: "bg-danger-50 border-danger-200",
 };
 
@@ -177,8 +179,8 @@ export function SolverBadge({
       className={size === "lg" ? "px-3 py-1 text-[13px]" : undefined}
       icon={<Icon className="size-3.5" strokeWidth={2} aria-hidden />}
     >
-      {size === "lg" && <span className="font-normal opacity-80">Status solver:</span>}
-      {ok ? "Optimal" : "Infeasible"}
+      {size === "lg" && <span className="font-normal opacity-80">Status:</span>}
+      {ok ? "Alokasi Optimal" : "Kapasitas Tidak Cukup"}
     </StatusPill>
   );
 }
@@ -194,14 +196,14 @@ export function SourceBadge({ source, className }: { source: Source; className?:
       )}
     >
       <span aria-hidden className={cn("size-1.5 rounded-full", field ? "bg-leaf" : "bg-amber")} />
-      {field ? "Field Data" : "Synthetic Data"}
+      {field ? "Data Lapangan" : "Data Simulasi"}
     </span>
   );
 }
 
 /** Marks AI-generated content. Purple is reserved for this. */
 export function AiTag({
-  children = "Interpretasi AI",
+  children = "Penjelasan AI",
   className,
 }: {
   children?: ReactNode;
@@ -220,7 +222,7 @@ export function AiTag({
   );
 }
 /** Marks backend/solver facts, as opposed to AI interpretation. */
-export function FactTag({ children = "Fakta backend • PuLP" }: { children?: ReactNode }) {
+export function FactTag({ children = "Hasil hitungan WasteFlow" }: { children?: ReactNode }) {
   return (
     <span className="eyebrow inline-flex w-fit items-center gap-1.5 rounded-[22px] border border-line bg-paper px-3 py-1 text-slate">
       <Check className="size-3.5 text-leaf" strokeWidth={2} aria-hidden />
@@ -402,15 +404,13 @@ export function Segmented<T extends string>({
 
 /* ---------- Page header ---------- */
 export function PageHeader({
-  category,
   title,
   subtitle,
   actions,
   meta,
-  categoryTone = "green",
   back,
 }: {
-  category: ReactNode;
+  category?: ReactNode;
   title: string;
   subtitle?: string;
   actions?: ReactNode;
@@ -423,8 +423,7 @@ export function PageHeader({
       {back && <div className="mb-4">{back}</div>}
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-5">
         <div className="min-w-0 max-w-2xl">
-          <CategoryPill tone={categoryTone}>{category}</CategoryPill>
-          <h1 className="mt-4 text-[26px] leading-[1.15] tracking-[-0.02em] text-balance sm:text-[28px]">
+          <h1 className="text-[26px] leading-[1.15] tracking-[-0.02em] text-balance sm:text-[28px]">
             {title}
           </h1>
           {subtitle && <p className="mt-1.5 text-[15px] text-lichen text-pretty">{subtitle}</p>}

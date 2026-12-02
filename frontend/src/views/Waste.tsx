@@ -1,15 +1,15 @@
 import { useMemo, useState } from "react";
 import {
   ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
   Layers,
   PackageOpen,
   Plus,
   Search,
-  SlidersHorizontal,
 } from "lucide-react";
 import { useStore } from "../lib/store";
-import { MATERIALS, batchTotal, presetWeights, type Source } from "../lib/data";
+import { batchTotal, presetWeights, type Source } from "../lib/data";
 import { fmtDate, fmtKg, fmtNum } from "../lib/format";
 import { CompositionPanel } from "../shared";
 import {
@@ -25,7 +25,6 @@ import {
   Segmented,
   SolverBadge,
   SourceBadge,
-  SubNav,
   Table,
   td,
   th,
@@ -62,11 +61,11 @@ function List() {
   if (batches.length === 0) {
     return (
       <EmptyState
-        title="Belum Ada Batch Intake Sampah"
-        description="Catat penerimaan sampah harian dari lapangan atau data simulasi untuk mulai memeriksa komposisi material dan menjalankan optimasi alokasi di TPS3R."
+        title="Belum Ada Catatan Sampah Masuk"
+        description="Catat sampah yang masuk dari lapangan atau data simulasi untuk mulai melihat komposisinya dan menghitung pembagian ke jalur pengolahan."
         action={
           <Btn leading={<Plus className="size-4" strokeWidth={1.5} />} onClick={openIntake}>
-            Buat Batch Intake
+            Catat Sampah Masuk
           </Btn>
         }
       />
@@ -76,16 +75,17 @@ function List() {
   return (
     <>
       <section
-        aria-label="Ringkasan kesiapan intake"
+        aria-label="Ringkasan kesiapan sampah masuk"
         style={{ background: SUMMARY_BG }}
         className="mb-5 flex min-h-[148px] items-stretch justify-between overflow-hidden rounded-[20px] border border-[#BCE5D1] shadow-card"
       >
         <div className="flex min-w-0 flex-1 flex-col justify-center px-5 py-5 sm:px-[28px] sm:py-[24px]">
           <p className="tnum text-[20px] font-medium leading-snug tracking-[-0.015em] text-ink sm:text-[22px]">
-            {fmtKg(totalReadyKg)} Siap Dioptimasi
+            {fmtKg(totalReadyKg)} Siap Dihitung
           </p>
           <p className="mt-1.5 text-[14px] font-normal leading-snug text-[#304040]">
-            {batches.length} batch intake aktif terverifikasi dan siap dijalankan pada solver PuLP.
+            {batches.length} catatan sampah masuk sudah terverifikasi dan siap dihitung
+            pembagiannya.
           </p>
           <button
             type="button"
@@ -95,7 +95,7 @@ function List() {
             }}
             className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-deep-forest px-3 py-1 text-[11px] font-medium uppercase tracking-[0.06em] text-paper transition-colors duration-150 hover:bg-deep-forest-hover"
           >
-            Status Batch: Aktif
+            Lanjut Hitung Alokasi
             <ArrowUpRight className="size-3.5" strokeWidth={2} aria-hidden />
           </button>
         </div>
@@ -116,7 +116,7 @@ function List() {
         <div className="flex flex-wrap items-end gap-4">
           <div className="w-full sm:w-64">
             <label htmlFor="batch-search" className="eyebrow mb-1.5 block text-slate">
-              Cari ID batch
+              Cari kode catatan
             </label>
             <div className="relative">
               <Search
@@ -137,7 +137,7 @@ function List() {
           </div>
           <div className="w-full sm:w-48">
             <label htmlFor="batch-date" className="eyebrow mb-1.5 block text-slate">
-              Tanggal intake
+              Tanggal masuk
             </label>
             <input
               id="batch-date"
@@ -157,14 +157,14 @@ function List() {
               onChange={setSrc}
               options={[
                 { id: "all", label: "Semua" },
-                { id: "field", label: "Field Data" },
-                { id: "synthetic", label: "Synthetic Data" },
+                { id: "field", label: "Data Lapangan" },
+                { id: "synthetic", label: "Data Simulasi" },
               ]}
             />
           </div>
           {filtered && (
             <Btn variant="text" onClick={clear} className="mb-2.5">
-              Reset filter
+              Hapus filter
             </Btn>
           )}
         </div>
@@ -172,17 +172,17 @@ function List() {
 
       {rows.length === 0 ? (
         <EmptyState
-          title="Tidak Ada Batch yang Cocok dengan Filter"
-          description="Ubah kata kunci pencarian, tanggal penerimaan, atau filter sumber data, atau catat batch intake baru."
+          title="Tidak Ada Catatan yang Cocok"
+          description="Ubah kata kunci, tanggal, atau sumber data, atau catat sampah masuk yang baru."
           action={
             <Btn leading={<Plus className="size-4" strokeWidth={1.5} />} onClick={openIntake}>
-              Buat Batch Intake
+              Catat Sampah Masuk
             </Btn>
           }
           secondary={
             filtered ? (
               <Btn variant="secondary" onClick={clear}>
-                Reset filter
+                Hapus filter
               </Btn>
             ) : undefined
           }
@@ -190,14 +190,14 @@ function List() {
       ) : (
         <Card className="p-0 sm:p-0">
           <div className="px-5 pt-2 sm:px-6">
-            <Table label="Daftar batch intake" className="min-w-[640px]">
+            <Table label="Daftar catatan sampah masuk" className="min-w-[640px]">
               <thead>
                 <tr className="border-b border-line">
-                  <th className={th}>ID Batch</th>
-                  <th className={th}>Tanggal Intake</th>
+                  <th className={th}>Kode</th>
+                  <th className={th}>Tanggal Masuk</th>
                   <th className={`${th} text-end`}>Total Berat (kg)</th>
-                  <th className={th}>Sumber</th>
-                  <th className={`${th} text-end`}>Item</th>
+                  <th className={th}>Sumber Data</th>
+                  <th className={`${th} text-end`}>Jenis Sampah</th>
                   <th className={th}>Status</th>
                   <th className={th}>
                     <span className="sr-only">Aksi</span>
@@ -216,10 +216,10 @@ function List() {
                       <SourceBadge source={b.source} />
                     </td>
                     <td className={`${td} text-end text-slate`}>{b.materials.length}</td>
-                    <td className={`${td} text-[13px] text-slate`}>Siap dioptimasi</td>
+                    <td className={`${td} text-[13px] text-slate`}>Siap dihitung</td>
                     <td className={`${td} text-end`}>
                       <LinkBtn onClick={() => openBatch(b.id)} label={`Lihat detail ${b.id}`}>
-                        Lihat detail
+                        Lihat Detail
                       </LinkBtn>
                     </td>
                   </tr>
@@ -228,7 +228,7 @@ function List() {
             </Table>
           </div>
           <p className="border-t border-line px-6 py-3 text-[12px] text-stone">
-            {rows.length} dari {batches.length} batch ditampilkan
+            {rows.length} dari {batches.length} catatan ditampilkan
           </p>
         </Card>
       )}
@@ -239,6 +239,7 @@ function List() {
 function Detail({ id }: { id: string }) {
   const {
     batches,
+    materials,
     runs: allRuns,
     openBatch,
     setSelectedBatchId,
@@ -250,62 +251,76 @@ function Detail({ id }: { id: string }) {
   if (!b) return null;
   const total = batchTotal(b);
   const runs = allRuns.filter((r) => r.batchId === b.id);
+  const next = () => {
+    setSelectedBatchId(b.id);
+    setOptSub("config");
+    go("optimization");
+  };
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <label htmlFor="detail-batch" className="eyebrow text-slate">
-            Batch
-          </label>
-          <select
-            id="detail-batch"
-            value={b.id}
-            onChange={(e) => openBatch(e.target.value)}
-            className={cn(inputCls, "w-auto min-w-48")}
-          >
-            {batches.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.id} • {fmtDate(x.date)}
-              </option>
-            ))}
-          </select>
-          <SourceBadge source={b.source} />
+      <Card
+        tone="green"
+        className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div>
+          <p className="eyebrow text-deep-forest">Langkah berikutnya</p>
+          <p className="mt-1 text-[16px] font-medium text-ink">
+            Data {b.id} siap dihitung pembagiannya.
+          </p>
+          <p className="mt-0.5 text-[13px] text-slate">
+            WasteFlow akan membagi {fmtKg(total)} sampah ke jalur pengolahan.
+          </p>
         </div>
         <Btn
-          className="max-sm:w-full"
-          leading={<SlidersHorizontal className="size-4" strokeWidth={1.5} />}
-          onClick={() => {
-            setSelectedBatchId(b.id);
-            setOptSub("config");
-            go("optimization");
-          }}
+          className="min-h-12 px-6 text-[15px] max-sm:w-full"
+          onClick={next}
+          trailing={<ArrowRight className="size-4" strokeWidth={2} aria-hidden />}
         >
-          Optimasi batch ini
+          Lanjut Hitung Alokasi
         </Btn>
+      </Card>
+
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <label htmlFor="detail-batch" className="eyebrow text-slate">
+          Catatan
+        </label>
+        <select
+          id="detail-batch"
+          value={b.id}
+          onChange={(e) => openBatch(e.target.value)}
+          className={cn(inputCls, "w-auto min-w-48")}
+        >
+          {batches.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.id} • {fmtDate(x.date)}
+            </option>
+          ))}
+        </select>
+        <SourceBadge source={b.source} />
       </div>
 
-      <section aria-label="Ringkasan batch" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <section aria-label="Ringkasan catatan" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <KpiCard
           tone="mint"
           label="Total Berat"
           value={fmtKg(total)}
           icon={<PackageOpen className="size-4" strokeWidth={1.5} />}
-          note="Diverifikasi backend saat disimpan"
+          note="Dihitung ulang oleh sistem saat disimpan"
         />
         <KpiCard
           tone="green"
-          label="Item Material"
-          value={`${b.materials.length} kategori`}
+          label="Jenis Sampah"
+          value={`${b.materials.length} jenis`}
           icon={<Layers className="size-4" strokeWidth={1.5} />}
-          note={`dari ${MATERIALS.length} kategori terdaftar`}
+          note={`dari ${materials.length} jenis yang tersedia`}
         />
         <Card className="flex flex-col justify-between gap-3 sm:col-span-2 xl:col-span-1">
-          <span className="eyebrow text-slate">Informasi batch</span>
+          <span className="eyebrow text-slate">Keterangan</span>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[14px]">
             <dt className="text-slate">Tanggal</dt>
             <dd>{fmtDate(b.date)}</dd>
             <dt className="text-slate">Sumber</dt>
-            <dd>{b.source === "field" ? "Field Data" : "Synthetic Data"}</dd>
+            <dd>{b.source === "field" ? "Data Lapangan" : "Data Simulasi"}</dd>
             <dt className="text-slate">Catatan</dt>
             <dd className="text-pretty">{b.notes ?? "—"}</dd>
           </dl>
@@ -315,7 +330,9 @@ function Detail({ id }: { id: string }) {
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
         <CompositionPanel batch={b} id="batch-comp" className="lg:col-span-7" />
         <Card className="lg:col-span-5">
-          <CardTitle sub="Run yang memakai snapshot batch ini.">Riwayat Optimasi Batch</CardTitle>
+          <CardTitle sub="Perhitungan yang memakai data sampah ini.">
+            Riwayat Perhitungan Data Ini
+          </CardTitle>
           {runs.length ? (
             <ul className="divide-y divide-line">
               {runs.map((r) => (
@@ -351,7 +368,7 @@ function Detail({ id }: { id: string }) {
             </ul>
           ) : (
             <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-[13px] text-slate">
-              Batch ini belum pernah dioptimasi.
+              Data ini belum pernah dihitung.
             </p>
           )}
         </Card>
@@ -367,11 +384,11 @@ export default function Waste() {
     <div className="view-enter">
       <PageHeader
         category="Penerimaan Sampah"
-        title={activeDetail ? `Detail Batch ${activeDetail}` : "Waste Management"}
+        title={activeDetail ? `Detail Catatan ${activeDetail}` : "Sampah Masuk"}
         subtitle={
           activeDetail
-            ? "Rincian material dan sumber data batch intake."
-            : "Catat batch intake harian dan tinjau komposisi material sebelum optimasi."
+            ? "Rincian jenis sampah dan sumber data catatan ini."
+            : "Catat sampah yang masuk setiap hari, lalu lanjutkan ke perhitungan."
         }
         back={
           activeDetail ? (
@@ -380,7 +397,7 @@ export default function Waste() {
               leading={<ArrowLeft className="size-4" strokeWidth={1.5} />}
               onClick={() => openBatch(null)}
             >
-              Kembali ke daftar batch
+              Kembali ke daftar sampah masuk
             </Btn>
           ) : undefined
         }
@@ -390,18 +407,9 @@ export default function Waste() {
             onClick={openIntake}
             leading={<Plus className="size-4" strokeWidth={1.5} />}
           >
-            Buat Batch Intake
+            Catat Sampah Masuk
           </Btn>
         }
-      />
-      <SubNav
-        label="Sub-halaman Waste Management"
-        value={activeDetail ? "detail" : "list"}
-        onChange={(v) => openBatch(v === "list" ? null : (activeDetail ?? batches[0]?.id ?? null))}
-        options={[
-          { id: "list", label: "Intake Batches" },
-          { id: "detail", label: "Batch Detail", disabled: batches.length === 0 },
-        ]}
       />
       {activeDetail ? <Detail id={activeDetail} /> : <List />}
     </div>

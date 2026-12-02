@@ -5,7 +5,6 @@ import {
   BASELINE_KPI,
   BASE_ALLOC,
   BASE_KPI,
-  MATERIALS,
   matName,
   routeName,
   type Batch,
@@ -50,11 +49,11 @@ export function AllocationTable({ snap }: { snap: Snapshot }) {
       <Table label="Tabel alokasi per material dan jalur" className="min-w-[600px]">
         <thead>
           <tr className="border-b border-line">
-            <th className={th}>Material</th>
-            <th className={th}>Jalur</th>
-            <th className={`${th} text-end`}>Dialokasikan (kg)</th>
-            <th className={`${th} text-end`}>Recovery (kg)</th>
-            <th className={`${th} text-end`}>Residu (kg)</th>
+            <th className={th}>Jenis Sampah</th>
+            <th className={th}>Jalur Tujuan</th>
+            <th className={`${th} text-end`}>Berat (kg)</th>
+            <th className={`${th} text-end`}>Hasil Daur Ulang (kg)</th>
+            <th className={`${th} text-end`}>Sisa (kg)</th>
             <th className={`${th} text-end`}>Biaya (Rp)</th>
           </tr>
         </thead>
@@ -86,7 +85,7 @@ export function AllocationTable({ snap }: { snap: Snapshot }) {
       </Table>
       <p className="mt-3 text-[12px] text-stone">
         Selisih {fmtKg(kpi.total - kpi.rec - kpi.res)} adalah susut proses (kadar air dan penyusutan
-        massa) sesuai profil yield.
+        massa) sesuai aturan hasil per jalur.
       </p>
     </>
   );
@@ -110,16 +109,16 @@ export function InfeasibleAlert({ issues, compact }: { issues: Issue[]; compact?
           <TriangleAlert className="size-5" strokeWidth={1.75} />
         </span>
         <div className="min-w-0">
-          <p className="eyebrow text-danger">Status solver: Infeasible</p>
+          <p className="eyebrow text-danger">Status: Kapasitas Tidak Cukup</p>
           <h2
             id="infeasible-title"
             className="mt-1 text-[19px] leading-snug tracking-[-0.015em] text-ink"
           >
-            Tidak dapat menjalankan optimasi. Periksa kapasitas dan kompatibilitas rute.
+            Rekomendasi belum bisa dibuat. Periksa kapasitas dan kecocokan jalur.
           </h2>
           <p className="mt-2 max-w-[68ch] text-[14px] text-ink/80">
-            PuLP tidak menemukan alokasi yang memenuhi seluruh batasan, sehingga tabel alokasi tidak
-            ditampilkan.
+            WasteFlow tidak menemukan cara membagi sampah yang memenuhi semua batas, sehingga tabel
+            pembagian tidak ditampilkan.
           </p>
         </div>
       </div>
@@ -162,7 +161,7 @@ export function InfeasibleAlert({ issues, compact }: { issues: Issue[]; compact?
           }
           trailing={<span aria-hidden>→</span>}
         >
-          Buka Facility Configuration
+          Buka Jalur Pengolahan
         </Btn>
         <Btn
           variant="secondary"
@@ -171,7 +170,7 @@ export function InfeasibleAlert({ issues, compact }: { issues: Issue[]; compact?
             go("optimization");
           }}
         >
-          Ubah konfigurasi optimasi
+          Ubah Pengaturan Hitung
         </Btn>
       </div>
     </section>
@@ -190,7 +189,7 @@ export function AiFallback({ compact }: { compact?: boolean }) {
     timer.current = window.setTimeout(() => {
       setLoading(false);
       if (demo === "offline") setFailed(true);
-      else notify("Layanan Gemini kembali tersedia");
+      else notify("Penjelasan AI kembali tersedia");
     }, 1100);
   };
   return (
@@ -207,10 +206,11 @@ export function AiFallback({ compact }: { compact?: boolean }) {
         <CloudOff className="size-5 text-violet" strokeWidth={1.5} />
       </span>
       <div className="min-w-0 flex-1">
-        <h2 className="text-[16px] tracking-[-0.01em]">Analisis AI sementara tidak tersedia</h2>
+        <h2 className="text-[16px] tracking-[-0.01em]">Penjelasan AI sementara tidak tersedia</h2>
         <p className="mt-1 max-w-[60ch] text-[13px] text-slate">
-          {failed ? "Layanan Gemini masih belum merespons. " : "Layanan Gemini tidak merespons. "}
-          KPI dan tabel alokasi tetap valid karena dihitung oleh PuLP dan backend.
+          {failed ? "Layanan AI masih belum merespons. " : "Layanan AI tidak merespons. "}
+          Hasil hitungan dan tabel pembagian tetap berlaku karena dihitung oleh WasteFlow, bukan
+          oleh AI.
         </p>
       </div>
       <div className="flex flex-wrap gap-2 max-sm:[&>button]:flex-1">
@@ -271,7 +271,7 @@ export function BaselineChart({
     },
     {
       key: "rec",
-      label: "Recovery",
+      label: "Daur Ulang",
       unit: "kg",
       base: base.rec,
       opt: kpi.rec,
@@ -280,7 +280,7 @@ export function BaselineChart({
     },
     {
       key: "res",
-      label: "Residu",
+      label: "Sisa ke TPA",
       unit: "kg",
       base: base.res,
       opt: kpi.res,
@@ -292,15 +292,17 @@ export function BaselineChart({
     <ChartPanel
       id={id}
       className={className}
-      title="Baseline Greedy vs Optimizer PuLP"
+      title="Cara Standar vs Rekomendasi WasteFlow"
       unit="Rp dan kg"
       sub={sub}
       legend={[
-        { label: "Baseline Greedy", color: SERIES.baseline },
-        { label: "Optimizer PuLP", color: SERIES.optimizer },
+        { label: "Cara Standar (Biaya Termurah)", color: SERIES.baseline },
+        { label: "Rekomendasi WasteFlow", color: SERIES.optimizer },
       ]}
       summary={metrics
-        .map((m) => `${m.label}: Baseline ${m.fmt(m.base)}, Optimizer ${m.fmt(m.opt)}`)
+        .map(
+          (m) => `${m.label}: Cara Standar ${m.fmt(m.base)}, Rekomendasi WasteFlow ${m.fmt(m.opt)}`,
+        )
         .join(". ")}
       chart={
         <div className="grid grid-cols-3 gap-3 sm:gap-6">
@@ -344,12 +346,15 @@ export function BaselineChart({
         </div>
       }
       table={
-        <Table label="Perbandingan Baseline Greedy dan Optimizer PuLP" className="min-w-[520px]">
+        <Table
+          label="Perbandingan Cara Standar dan Rekomendasi WasteFlow"
+          className="min-w-[520px]"
+        >
           <thead>
             <tr className="border-b border-line">
               <th className={th}>Metrik</th>
-              <th className={`${th} text-end`}>Baseline Greedy</th>
-              <th className={`${th} text-end`}>Optimizer PuLP</th>
+              <th className={`${th} text-end`}>Cara Standar</th>
+              <th className={`${th} text-end`}>Rekomendasi WasteFlow</th>
               <th className={`${th} text-end`}>Selisih</th>
               <th className={`${th} text-end`}>Selisih (%)</th>
             </tr>
@@ -399,9 +404,9 @@ export function UtilizationPanel({ snap, className }: { snap: Snapshot; classNam
     <ChartPanel
       id="util"
       className={className}
-      title="Utilisasi Kapasitas Jalur"
+      title="Kapasitas Jalur Terpakai"
       unit="kg/hari dan %"
-      sub="Beban alokasi PuLP terhadap kapasitas harian."
+      sub="Muatan hasil rekomendasi dibanding kapasitas harian."
       legend={[
         { label: "Normal (< 80%)", color: "#58A65C" },
         { label: "Mendekati batas (≥ 80%)", color: "#D97706" },
@@ -427,7 +432,7 @@ export function UtilizationPanel({ snap, className }: { snap: Snapshot; classNam
                 </div>
                 <div
                   role="progressbar"
-                  aria-label={`Utilisasi ${u.route.name}`}
+                  aria-label={`Terisi ${u.route.name}`}
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={Math.round(pct * 10) / 10}
@@ -451,13 +456,13 @@ export function UtilizationPanel({ snap, className }: { snap: Snapshot; classNam
         </ul>
       }
       table={
-        <Table label="Utilisasi kapasitas jalur" className="min-w-[520px]">
+        <Table label="Kapasitas jalur terpakai" className="min-w-[520px]">
           <thead>
             <tr className="border-b border-line">
               <th className={th}>Jalur</th>
               <th className={`${th} text-end`}>Beban (kg)</th>
               <th className={`${th} text-end`}>Kapasitas (kg/hari)</th>
-              <th className={`${th} text-end`}>Utilisasi (%)</th>
+              <th className={`${th} text-end`}>Terisi (%)</th>
               <th className={th}>Status</th>
             </tr>
           </thead>
@@ -490,6 +495,9 @@ const MAT_COLORS: Record<string, string> = {
   kertas: "#D97706",
   residu: "#64748B",
 };
+const EXTRA_COLORS = ["#0F766E", "#0284C7", "#65A30D", "#B45309", "#4F46E5"];
+const matColor = (key: string, idx: number) =>
+  MAT_COLORS[key] ?? EXTRA_COLORS[idx % EXTRA_COLORS.length];
 
 export function CompositionPanel({
   batch,
@@ -500,11 +508,15 @@ export function CompositionPanel({
   className?: string;
   id?: string;
 }) {
+  const { materials } = useStore();
   const total = batch.materials.reduce((s, m) => s + m.kg, 0) || 1;
-  const rows = MATERIALS.map((m) => ({
-    ...m,
-    kg: batch.materials.find((x) => x.key === m.key)?.kg ?? 0,
-  })).filter((r) => r.kg > 0);
+  const rows = materials
+    .map((m, i) => ({
+      ...m,
+      color: matColor(m.key, i),
+      kg: batch.materials.find((x) => x.key === m.key)?.kg ?? 0,
+    }))
+    .filter((r) => r.kg > 0);
   const max = Math.max(...rows.map((r) => r.kg), 1);
   return (
     <ChartPanel
@@ -512,7 +524,7 @@ export function CompositionPanel({
       className={className}
       title="Komposisi Sampah"
       unit="kg dan %"
-      sub={`Batch ${batch.id} • total ${fmtKg(total)}`}
+      sub={`Data ${batch.id} • total ${fmtKg(total)}`}
       summary={rows
         .map((r) => `${r.name} ${fmtKg(r.kg)} (${fmtPct((r.kg / total) * 100)})`)
         .join(". ")}
@@ -526,7 +538,7 @@ export function CompositionPanel({
               <span
                 key={r.key}
                 className="bar-grow-x h-full"
-                style={{ width: `${(r.kg / total) * 100}%`, background: MAT_COLORS[r.key] }}
+                style={{ width: `${(r.kg / total) * 100}%`, background: r.color }}
               />
             ))}
           </div>
@@ -538,7 +550,7 @@ export function CompositionPanel({
                     <span
                       aria-hidden
                       className="size-2.5 rounded-full"
-                      style={{ background: MAT_COLORS[r.key] }}
+                      style={{ background: r.color }}
                     />
                     {r.name}
                   </span>
@@ -550,7 +562,7 @@ export function CompositionPanel({
                 <div aria-hidden className="mt-2 h-2 rounded-full bg-rail">
                   <div
                     className="bar-grow-x h-full rounded-full"
-                    style={{ width: `${(r.kg / max) * 100}%`, background: MAT_COLORS[r.key] }}
+                    style={{ width: `${(r.kg / max) * 100}%`, background: r.color }}
                   />
                 </div>
               </li>
@@ -559,10 +571,10 @@ export function CompositionPanel({
         </>
       }
       table={
-        <Table label={`Komposisi sampah batch ${batch.id}`}>
+        <Table label={`Komposisi sampah data ${batch.id}`}>
           <thead>
             <tr className="border-b border-line">
-              <th className={th}>Material</th>
+              <th className={th}>Jenis Sampah</th>
               <th className={`${th} text-end`}>Berat (kg)</th>
               <th className={`${th} text-end`}>Porsi (%)</th>
             </tr>

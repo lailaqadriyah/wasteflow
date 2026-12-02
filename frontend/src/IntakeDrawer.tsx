@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Info, Plus, Trash2, X } from "lucide-react";
 import { useStore } from "./lib/store";
-import { MATERIALS, type MaterialKey, type Source } from "./lib/data";
+import { matName, type MaterialKey, type Source } from "./lib/data";
 import { fmtDate, fmtKg, fmtNum, parseId } from "./lib/format";
 import { Btn, cn, Field, InlineAlert, inputCls, SourceBadge } from "./ui";
 
@@ -19,7 +19,7 @@ const defaultLines: Line[] = [
 
 const lineError = (kg: string) => {
   const n = parseId(kg);
-  if (!kg.trim()) return "Isi berat material.";
+  if (!kg.trim()) return "Isi berat jenis sampah.";
   if (!Number.isFinite(n) || n <= 0) return "Masukkan angka lebih dari 0, misalnya 150,0.";
   return undefined;
 };
@@ -33,7 +33,7 @@ const todayLocal = () => {
 };
 
 function DrawerForm({ onClose }: { onClose: () => void }) {
-  const { addBatch, notify, dataSource, batches } = useStore();
+  const { addBatch, notify, dataSource, batches, materials, jumpToAddMaterial } = useStore();
   const uid = useId();
   const [date, setDate] = useState(todayLocal);
   const [source, setSource] = useState<Source | "">(dataSource);
@@ -55,8 +55,9 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
   const show = (k: string) => submitted || touched[k];
   const dateErr = show("date") && !date ? "Pilih tanggal penerimaan." : undefined;
   const sourceErr =
-    submitted && !source ? "Pilih sumber data: Field Data atau Synthetic Data." : undefined;
-  const linesErr = submitted && lines.length === 0 ? "Tambahkan minimal satu material." : undefined;
+    submitted && !source ? "Pilih sumber data: Data Lapangan atau Data Simulasi." : undefined;
+  const linesErr =
+    submitted && lines.length === 0 ? "Tambahkan minimal satu jenis sampah." : undefined;
   const errCount = [
     dateErr,
     sourceErr,
@@ -96,7 +97,7 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
       notes: notes.trim() || undefined,
       materials: lines.map((l) => ({ key: l.key, kg: parseId(l.kg) })),
     });
-    notify(`Batch ${id} tersimpan • pratinjau ${fmtKg(total)}, menunggu verifikasi backend`);
+    notify(`Catatan ${id} tersimpan • ${fmtKg(total)}`);
     onClose();
   };
 
@@ -104,8 +105,9 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
     <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-6">
         <p className="text-[13px] text-slate">
-          Batch baru akan tercatat sebagai <span className="font-medium text-ink">{nextId}</span>{" "}
-          dan tersedia untuk optimasi.
+          Catatan ini akan tersimpan dengan kode{" "}
+          <span className="font-medium text-ink">{nextId}</span> dan bisa langsung dihitung
+          alokasinya.
         </p>
         {submitted && errCount > 0 && (
           <InlineAlert title={`${errCount} isian perlu diperbaiki`}>
@@ -114,7 +116,7 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
         )}
 
         <fieldset className="space-y-5">
-          <legend className="mb-4 text-[15px] font-medium">Informasi batch</legend>
+          <legend className="mb-4 text-[15px] font-medium">Informasi sampah masuk</legend>
           <Field label="Tanggal penerimaan" htmlFor={`${uid}-date`} error={dateErr} required>
             <input
               id={`${uid}-date`}
@@ -139,7 +141,7 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
                 <span className="text-[12px] text-stone">Belum dipilih</span>
               )
             }
-            hint="Label sumber data tampil di detail batch, hasil optimasi, dan riwayat."
+            hint="Label sumber data ikut tampil di hasil hitungan dan riwayat."
           >
             <div
               id={`${uid}-src`}
@@ -168,7 +170,7 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
                       onChange={() => setSource(s)}
                     />
                     <span className="eyebrow">
-                      {s === "field" ? "Field Data" : "Synthetic Data"}
+                      {s === "field" ? "Data Lapangan" : "Data Simulasi"}
                     </span>
                     <span className="text-[12px] text-slate">
                       {s === "field" ? "Ditimbang di lokasi TPS3R" : "Data simulasi untuk uji coba"}
@@ -200,21 +202,21 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
         >
           <div className="flex items-baseline justify-between border-b border-dashed border-line-strong pb-3">
             <h3 id={`${uid}-rcpt`} className="text-[15px] font-medium">
-              Item material
+              Jenis sampah
             </h3>
             <span className="text-[12px] text-stone">{fmtDate(date) || "—"}</span>
           </div>
 
           {lines.length > 0 && (
             <div className="flex items-center gap-2 pt-3" aria-hidden>
-              <span className="eyebrow flex-1 text-slate">Material</span>
+              <span className="eyebrow flex-1 text-slate">Jenis Sampah</span>
               <span className="eyebrow w-32 text-end text-slate">Berat (kg)</span>
               <span className="w-10" />
             </div>
           )}
           <ul id={`${uid}-lines`} className="divide-y divide-dashed divide-line-strong">
             {lines.map((l) => {
-              const name = MATERIALS.find((m) => m.key === l.key)!.name;
+              const name = matName(l.key, materials);
               const err = show(`kg-${l.key}`) ? lineError(l.kg) : undefined;
               return (
                 <li key={l.key} className="py-2">
@@ -270,7 +272,7 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
           </ul>
           {lines.length === 0 && (
             <p className="py-4 text-center text-[13px] text-slate">
-              Belum ada material. Pilih material di bawah untuk memulai.
+              Belum ada jenis sampah. Pilih jenis sampah di bawah untuk memulai.
             </p>
           )}
           {linesErr && (
@@ -283,18 +285,18 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
             <div className="flex flex-wrap items-start gap-2">
               <div className="min-w-0 flex-[2_1_10rem]">
                 <label htmlFor={`${uid}-add`} className="eyebrow mb-1.5 block text-slate">
-                  Tambah material
+                  Tambah jenis sampah
                 </label>
                 <select
                   id={`${uid}-add`}
                   value={pick}
                   aria-invalid={!!duplicate || undefined}
-                  aria-describedby={duplicate ? `${uid}-dup` : undefined}
+                  aria-describedby={duplicate ? `${uid}-dup` : `${uid}-add-hint`}
                   onChange={(e) => setPick(e.target.value as MaterialKey)}
                   className={inputCls}
                 >
-                  <option value="">Pilih material</option>
-                  {MATERIALS.map((m) => (
+                  <option value="">Pilih jenis sampah</option>
+                  {materials.map((m) => (
                     <option key={m.key} value={m.key}>
                       {m.name}
                       {lines.some((l) => l.key === m.key) ? " (sudah ada)" : ""}
@@ -334,10 +336,20 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
                 Tambah
               </Btn>
             </div>
+            <p id={`${uid}-add-hint`} className="mt-2 text-[12px] leading-snug text-stone">
+              Jenis sampah tidak ditemukan?{" "}
+              <button
+                type="button"
+                onClick={jumpToAddMaterial}
+                className="font-medium text-deep-forest underline decoration-sage-leaf/60 underline-offset-2 hover:decoration-deep-forest"
+              >
+                Tambahkan dulu di menu Jalur Pengolahan.
+              </button>
+            </p>
             {duplicate && (
               <p id={`${uid}-dup`} role="alert" className="mt-2 text-[12px] text-danger">
-                {MATERIALS.find((m) => m.key === duplicate.key)!.name} sudah tercatat di batch ini.
-                Material yang sama tidak boleh dicatat dua kali;{" "}
+                {matName(duplicate.key, materials)} sudah tercatat di catatan ini. Jenis sampah yang
+                sama tidak boleh dicatat dua kali;{" "}
                 <button
                   type="button"
                   className="font-medium underline underline-offset-2"
@@ -357,7 +369,7 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
 
           <div className="mt-4 border-t-2 border-line-strong pt-3">
             <div className="flex items-baseline justify-between">
-              <span className="text-[13px] text-slate">Pratinjau total berat</span>
+              <span className="text-[13px] text-slate">Perkiraan total berat</span>
               <output
                 aria-live="polite"
                 className="tnum text-[20px] font-medium tracking-[-0.02em]"
@@ -367,8 +379,8 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
             </div>
             <p className="mt-2 flex items-start gap-1.5 text-[12px] text-stone">
               <Info className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
-              Angka ini hanya pratinjau. Total berat final dihitung ulang dan diverifikasi oleh
-              backend saat batch disimpan.
+              Angka ini hanya perkiraan. Total berat akhir dihitung ulang oleh sistem saat catatan
+              disimpan.
             </p>
           </div>
         </section>
@@ -380,7 +392,7 @@ function DrawerForm({ onClose }: { onClose: () => void }) {
           <Btn variant="secondary" onClick={onClose}>
             Batal
           </Btn>
-          <Btn type="submit">Simpan Batch Intake</Btn>
+          <Btn type="submit">Simpan Catatan</Btn>
         </div>
       </div>
     </form>
@@ -455,7 +467,7 @@ export function IntakeDrawer() {
       >
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
           <h2 id="intake-title" className="text-[18px] tracking-[-0.01em]">
-            Buat Batch Intake Baru
+            Catat Sampah Masuk
           </h2>
           <button
             type="button"

@@ -26,7 +26,6 @@ import {
   CardTitle,
   EmptyState,
   FactTag,
-  InlineAlert,
   KpiCard,
   LinkBtn,
   PageHeader,
@@ -39,10 +38,10 @@ import {
 } from "../ui";
 
 const fmtW = (w: Weights) =>
-  `Biaya ${fmtNum(w.w1, 0)} / Recovery ${fmtNum(w.w2, 0)} / Residu ${fmtNum(w.w3, 0)}`;
+  `Biaya ${fmtNum(w.w1, 0)} / Daur Ulang ${fmtNum(w.w2, 0)} / Kurangi Sisa ${fmtNum(w.w3, 0)}`;
 
 /* ------------------------------------------------------------------ */
-/* New Optimization                                                    */
+/* Langkah 1: Pengaturan                                               */
 /* ------------------------------------------------------------------ */
 function Config() {
   const {
@@ -71,11 +70,11 @@ function Config() {
   if (!batch) {
     return (
       <EmptyState
-        title="Belum Ada Batch Intake untuk Dioptimasi"
-        description="Solver PuLP membutuhkan minimal satu batch penerimaan sampah dengan berat lebih dari 0 kg sebelum optimasi alokasi dapat dijalankan."
+        title="Belum Ada Data Sampah untuk Dihitung"
+        description="WasteFlow butuh minimal satu catatan sampah masuk dengan berat lebih dari 0 kg sebelum bisa menghitung pembagian ke jalur pengolahan."
         action={
           <Btn leading={<Plus className="size-4" strokeWidth={1.5} />} onClick={openIntake}>
-            Buat Batch Intake
+            Catat Sampah Masuk
           </Btn>
         }
       />
@@ -84,45 +83,39 @@ function Config() {
   const total = weights.w1 + weights.w2 + weights.w3;
   const valid = Math.abs(total - 100) < 1e-9;
   const issues = diagnose(batch, matrix, routes);
-  const has = (k: string) => issues.filter((i) => i.kind === k);
+  const has = (...k: string[]) => issues.filter((i) => k.includes(i.kind));
 
   const checks = [
     {
-      label: "Data intake tersedia",
+      label: "Data sampah siap",
       bad: has("intake"),
       fix: () => go("waste"),
-      cta: "Buka Waste Management",
+      cta: "Buka Sampah Masuk",
     },
     {
-      label: "Profil rute lengkap (yield ≤ 100,0%)",
-      bad: has("yield"),
-      fix: () => editRoute(null),
-      cta: "Perbaiki matriks profil",
-    },
-    {
-      label: "Setiap material punya rute kompatibel",
+      label: "Semua jenis sampah punya jalur pengolahan",
       bad: has("compat"),
       fix: () => editRoute(null),
-      cta: "Atur kompatibilitas",
+      cta: "Atur jalur",
     },
     {
-      label: "Periode kapasitas sesuai (kg/hari)",
-      bad: has("period"),
+      label: "Aturan biaya & hasil per jalur sudah benar",
+      bad: has("yield"),
       fix: () => editRoute(null),
-      cta: "Samakan periode",
+      cta: "Perbaiki aturan",
     },
     {
-      label: "Kapasitas jalur mencukupi",
-      bad: has("capacity"),
+      label: "Kapasitas jalur cukup",
+      bad: has("capacity", "period"),
       fix: () => editRoute(null),
       cta: "Tinjau kapasitas",
     },
   ];
   const ready = issues.length === 0;
   const reasons = [
-    !ready && `${issues.length} syarat kesiapan data belum terpenuhi.`,
-    !valid && `Total bobot ${fmtNum(total, 1)}%, harus tepat 100,0%.`,
-    !confirmed && "Centang konfirmasi bobot dan data input.",
+    !ready && `${issues.length} pemeriksaan data belum terpenuhi.`,
+    !valid && `Total prioritas ${fmtNum(total, 1)}%, harus tepat 100%.`,
+    !confirmed && "Centang konfirmasi di bagian bawah.",
   ].filter(Boolean) as string[];
   const canRun = reasons.length === 0 && !running;
 
@@ -159,8 +152,8 @@ function Config() {
       });
       notify(
         infeasible
-          ? "Optimasi selesai dengan status Infeasible."
-          : "Optimasi selesai dengan status Optimal.",
+          ? "Perhitungan selesai: Kapasitas Tidak Cukup."
+          : "Perhitungan selesai: Alokasi Optimal.",
       );
     }, 1000);
   };
@@ -168,21 +161,18 @@ function Config() {
   const sliders = [
     {
       k: "w1" as const,
-      label: "Minimasi biaya",
-      tag: "w1",
-      help: "Semakin besar, solver lebih memilih jalur dengan biaya Rp/kg lebih rendah.",
+      label: "Prioritas Biaya",
+      help: "Makin tinggi, WasteFlow makin memilih jalur yang biayanya murah.",
     },
     {
       k: "w2" as const,
-      label: "Maksimasi recovery",
-      tag: "w2",
-      help: "Semakin besar, solver lebih memilih jalur yang memulihkan lebih banyak material.",
+      label: "Prioritas Daur Ulang",
+      help: "Makin tinggi, WasteFlow makin memilih jalur yang hasil daur ulangnya banyak.",
     },
     {
       k: "w3" as const,
-      label: "Minimasi residu",
-      tag: "w3",
-      help: "Semakin besar, solver menekan sisa akhir yang dikirim ke TPA.",
+      label: "Prioritas Kurangi Sisa",
+      help: "Makin tinggi, WasteFlow makin menekan sisa sampah yang dibuang ke TPA.",
     },
   ];
 
@@ -191,9 +181,9 @@ function Config() {
       <div className="grid gap-6 max-md:pb-64 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-5">
           <Card>
-            <CardTitle>Batch Intake</CardTitle>
+            <CardTitle>Data Sampah Masuk</CardTitle>
             <label htmlFor="opt-batch" className="eyebrow mb-1.5 block text-slate">
-              Batch yang dioptimasi
+              Pilih data yang dihitung
             </label>
             <select
               id="opt-batch"
@@ -203,21 +193,21 @@ function Config() {
             >
               {batches.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.id} • {fmtDate(b.date)} • {fmtKg(batchTotal(b))}
+                  #{b.id} • {fmtDate(b.date)} • {fmtKg(batchTotal(b))}
                 </option>
               ))}
             </select>
             <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-slate">
               <SourceBadge source={batch.source} />
               <span className="tnum">
-                Total {fmtKg(batchTotal(batch))} • {batch.materials.length} material
+                Total {fmtKg(batchTotal(batch))} • {batch.materials.length} jenis sampah
               </span>
             </div>
           </Card>
 
           <Card>
             <CardTitle
-              sub="Semua syarat harus terpenuhi sebelum solver dapat dijalankan."
+              sub="Semua poin di bawah harus hijau sebelum bisa menghitung."
               action={
                 ready ? (
                   <StatusPill tone="green" icon={<Check className="size-3.5" strokeWidth={2} />}>
@@ -228,7 +218,7 @@ function Config() {
                 )
               }
             >
-              Readiness Checklist
+              Pemeriksaan Kesiapan Data
             </CardTitle>
             <ul className="space-y-1">
               {checks.map((c) => {
@@ -275,7 +265,7 @@ function Config() {
 
         <Card className="lg:col-span-7">
           <CardTitle
-            sub="Bobot menentukan seberapa penting tiap tujuan bagi solver. Ketiganya harus berjumlah 100,0%."
+            sub="Pilih hal yang paling Anda utamakan. Total ketiga prioritas harus 100%."
             action={
               <Btn
                 variant="text"
@@ -283,19 +273,16 @@ function Config() {
                 leading={<RotateCcw className="size-3.5" strokeWidth={1.5} />}
                 onClick={() => setWeights(PRESETS[0].w)}
               >
-                Reset bobot
+                Kembalikan ke Seimbang
               </Btn>
             }
           >
-            Objective Priorities
+            Fokus Prioritas
           </CardTitle>
 
-          <p id="preset-label" className="eyebrow mb-2 text-slate">
-            Preset
-          </p>
           <div
             role="radiogroup"
-            aria-labelledby="preset-label"
+            aria-label="Pilihan cepat fokus prioritas"
             className="mb-7 flex flex-wrap gap-2"
           >
             {PRESETS.map((p) => {
@@ -318,13 +305,12 @@ function Config() {
                     <Check className="size-3.5 text-deep-forest" strokeWidth={2} aria-hidden />
                   )}
                   {p.label}
-                  <span className="tnum font-normal text-slate">
-                    {p.w.w1}/{p.w.w2}/{p.w.w3}
-                  </span>
                 </button>
               );
             })}
-            {presetLabel(weights) === "Kustom" && <StatusPill tone="neutral">Kustom</StatusPill>}
+            {presetLabel(weights) === "Kustom" && (
+              <StatusPill tone="neutral">Atur sendiri</StatusPill>
+            )}
           </div>
 
           <div className="space-y-6">
@@ -332,12 +318,11 @@ function Config() {
               <div key={s.k}>
                 <div className="mb-1 flex items-baseline justify-between gap-3">
                   <label htmlFor={`slider-${s.k}`} className="text-[14px] font-medium">
-                    {s.label}{" "}
-                    <span className="font-mono text-[12px] font-normal text-stone">{s.tag}</span>
+                    {s.label}
                   </label>
                   <div className="flex items-center gap-1">
                     <label htmlFor={`num-${s.k}`} className="sr-only">
-                      Bobot {s.label} dalam persen
+                      {s.label} dalam persen
                     </label>
                     <input
                       id={`num-${s.k}`}
@@ -364,7 +349,7 @@ function Config() {
                   value={weights[s.k]}
                   aria-describedby={`help-${s.k}`}
                   onChange={(e) => setW(s.k, Number(e.target.value))}
-                  aria-valuetext={`${fmtNum(weights[s.k], 1)} persen`}
+                  aria-valuetext={`${fmtNum(weights[s.k], 0)} persen`}
                   className="h-8 w-full cursor-pointer"
                 />
               </div>
@@ -380,7 +365,7 @@ function Config() {
           >
             <p
               className={cn(
-                "tnum flex items-center gap-2 text-[14px] font-medium",
+                "tnum flex flex-wrap items-center gap-2 text-[14px] font-medium",
                 valid ? "text-leaf" : "text-danger",
               )}
             >
@@ -389,23 +374,23 @@ function Config() {
               ) : (
                 <X className="size-4" strokeWidth={2} aria-hidden />
               )}
-              w1 + w2 + w3 = {fmtNum(total, 1)}%
+              Total prioritas {fmtNum(total, 1)}%
               <span className="font-normal text-ink/80">
                 {valid
-                  ? "• Valid"
-                  : `• ${total > 100 ? "Lebih" : "Kurang"} ${fmtNum(Math.abs(100 - total), 1)}% dari 100,0%`}
+                  ? "• Sudah pas"
+                  : `• ${total > 100 ? "Lebih" : "Kurang"} ${fmtNum(Math.abs(100 - total), 1)}% dari 100%`}
               </span>
             </p>
             {!valid && (
               <Btn variant="secondary" size="sm" onClick={normalize}>
-                Normalisasi ke 100,0%
+                Rapikan jadi 100%
               </Btn>
             )}
           </div>
 
           <details className="group mt-6 rounded-xl border border-line">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 text-[14px] font-medium [&::-webkit-details-marker]:hidden">
-              Tampilkan asumsi model
+              Lihat cara perhitungan
               <ChevronDown
                 className="size-4 transition-transform duration-200 group-open:rotate-180"
                 strokeWidth={1.5}
@@ -413,14 +398,13 @@ function Config() {
               />
             </summary>
             <ul className="list-disc space-y-1.5 border-t border-line px-4 py-3 ps-8 text-[13px] text-slate">
-              <li>Model: weighted-sum linear programming, diselesaikan oleh PuLP (CBC).</li>
+              <li>WasteFlow membagi sampah ke jalur sesuai fokus prioritas yang Anda pilih.</li>
               <li>
-                Batasan: neraca massa per material, kapasitas jalur per hari, dan kompatibilitas
-                material-jalur.
+                Semua sampah harus terbagi habis, tidak melebihi kapasitas harian jalur, dan hanya
+                masuk ke jalur yang cocok.
               </li>
-              <li>Tiap tujuan dinormalisasi ke skala 0–1 sebelum diberi bobot.</li>
               <li>
-                Yield recovery dan residu diambil dari Route Profile Matrix, bukan pengukuran
+                Hasil daur ulang dan sisa diambil dari Aturan Biaya & Hasil per Jalur, bukan dari
                 sensor.
               </li>
             </ul>
@@ -437,10 +421,10 @@ function Config() {
             className="mt-0.5 size-5 shrink-0"
           />
           <span>
-            Saya memahami run ini memakai bobot{" "}
-            <span className="tnum font-medium">{fmtW(weights)}</span> dan data batch {batch.id}.
+            Saya sudah memeriksa data {batch.id} dan prioritas:{" "}
+            <span className="tnum font-medium">{fmtW(weights)}</span>.
             <span className="mt-0.5 block text-[12px] text-slate">
-              Hasil biaya, recovery, dan residu baru diketahui setelah solver selesai.
+              Biaya, daur ulang, dan sisa baru diketahui setelah perhitungan selesai.
             </span>
           </span>
         </label>
@@ -457,40 +441,35 @@ function Config() {
               )
             }
           >
-            {running ? "Menjalankan solver PuLP" : "Run Optimization"}
+            {running ? "Sedang menghitung" : "Hitung Pembagian Terbaik"}
           </Btn>
           {reasons.length > 0 && !running && (
             <p id="run-reasons" className="text-[12px] text-slate md:text-end">
-              Tombol nonaktif: {reasons.join(" ")}
+              Tombol belum aktif: {reasons.join(" ")}
             </p>
           )}
         </div>
       </div>
-      {demo === "infeasible" && (
-        <p className="mt-3 text-[12px] text-stone max-md:hidden">
-          Status demo Infeasible aktif: solver akan mengembalikan status Infeasible untuk run ini.
-        </p>
-      )}
     </>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Run Detail                                                          */
+/* Langkah 2: Hasil Alokasi                                            */
 /* ------------------------------------------------------------------ */
 function Result() {
   const { result, batches, runs, demo, go, setOptSub, matrix, routes, generateAiAnalysis } = useStore();
   if (runs.length === 0 || batches.length === 0) {
     return (
       <EmptyState
-        title="Belum Ada Run Optimasi"
-        description="Jalankan solver PuLP pada batch intake yang tersedia untuk meninjau status solver, tabel alokasi per jalur, serta perbandingan terhadap Baseline Greedy."
+        title="Belum Ada Hasil Perhitungan"
+        description="Hitung pembagian sampah lebih dulu untuk melihat status, rincian pembagian ke tiap jalur, dan perbandingan dengan Cara Standar."
         action={
           <Btn
             leading={<SlidersHorizontal className="size-4" strokeWidth={1.5} />}
             onClick={() => setOptSub("config")}
           >
-            Jalankan Optimasi Baru
+            Atur Perhitungan Baru
           </Btn>
         }
       />
@@ -506,11 +485,11 @@ function Result() {
   const strip = (
     <div className="sticky top-16 z-10 -mx-4 mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-paper/95 px-4 py-3 backdrop-blur-sm md:-mx-8 md:px-8">
       <SolverBadge status={infeasible ? "infeasible" : "optimal"} size="lg" />
-      <span className="text-[13px] text-slate">
-        Run #{result.runId} • Batch {batch.id} • {fmtDate(batch.date)}
-      </span>
-      <span className="tnum text-[13px] text-slate">Bobot: {fmtW(result.weights)}</span>
       <SourceBadge source={src} />
+      <span className="text-[13px] text-slate">
+        Perhitungan #{result.runId} • Data {batch.id} • {fmtDate(batch.date)}
+      </span>
+      <span className="tnum text-[13px] text-slate">Prioritas: {fmtW(result.weights)}</span>
     </div>
   );
 
@@ -528,7 +507,7 @@ function Result() {
     <>
       {strip}
       <section
-        aria-label="Indikator hasil"
+        aria-label="Hasil utama"
         className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4"
       >
         <KpiCard
@@ -540,53 +519,54 @@ function Result() {
         />
         <KpiCard
           tone="green"
-          label="Recovered"
+          label="Sampah Didaur Ulang"
           value={fmtKg(kpi.rec)}
           icon={<Recycle className="size-4" strokeWidth={1.5} />}
-          note={`${fmtPct((kpi.rec / kpi.total) * 100)} dari input`}
+          note={`${fmtPct((kpi.rec / kpi.total) * 100)} dari sampah masuk`}
+        />
+        <KpiCard
+          tone="info"
+          label="Sisa ke TPA"
+          value={fmtKg(kpi.res)}
+          icon={<Trash2 className="size-4" strokeWidth={1.5} />}
+          note={`${fmtPct((kpi.res / kpi.total) * 100)} dari sampah masuk`}
         />
         <KpiCard
           tone="mint"
-          label="Residual"
-          value={fmtKg(kpi.res)}
-          icon={<Trash2 className="size-4" strokeWidth={1.5} />}
-          note={`${fmtPct((kpi.res / kpi.total) * 100)} dari input`}
-        />
-        <KpiCard
-          tone="violet"
-          label="Recovery Rate"
+          label="Persentase Daur Ulang"
           value={fmtPct((kpi.rec / kpi.total) * 100)}
           icon={<Percent className="size-4" strokeWidth={1.5} />}
-          note="Recovered ÷ total input × 100%"
+          note="Sampah didaur ulang ÷ sampah masuk"
         />
       </section>
 
-      <Card className="mt-6 py-4 sm:py-4" aria-label="Validasi batasan">
+      <Card className="mt-6 py-4 sm:py-4" aria-label="Pemeriksaan hasil">
         <ul className="flex flex-wrap items-center gap-x-8 gap-y-3">
           <li className="eyebrow flex items-center gap-2 text-slate">
-            <ShieldCheck className="size-4" strokeWidth={1.5} aria-hidden /> Validasi batasan
+            <ShieldCheck className="size-4" strokeWidth={1.5} aria-hidden /> Pemeriksaan hasil
           </li>
-          {["Neraca massa", "Kapasitas", "Kompatibilitas"].map((c) => (
-            <li key={c} className="flex items-center gap-2 text-[14px] font-medium">
-              <span
-                aria-hidden
-                className="inline-flex size-5 items-center justify-center rounded-full bg-leaf text-paper"
-              >
-                <Check className="size-3" strokeWidth={2.5} />
-              </span>
-              {c}
-              <span className="text-[13px] font-normal text-leaf">terpenuhi</span>
-            </li>
-          ))}
+          {["Semua sampah terbagi habis", "Tidak melebihi kapasitas", "Sesuai jenis jalur"].map(
+            (c) => (
+              <li key={c} className="flex items-center gap-2 text-[14px] font-medium">
+                <span
+                  aria-hidden
+                  className="inline-flex size-5 items-center justify-center rounded-full bg-leaf text-paper"
+                >
+                  <Check className="size-3" strokeWidth={2.5} />
+                </span>
+                {c}
+              </li>
+            ),
+          )}
         </ul>
       </Card>
 
       <Card className="mt-6">
         <CardTitle
-          sub="Alokasi per material dan jalur hasil solver PuLP. Angka tidak dihitung oleh AI."
+          sub="Pembagian sampah ke tiap jalur, dihitung otomatis oleh WasteFlow. Angka bukan buatan AI."
           action={<FactTag />}
         >
-          Allocation Result
+          Rincian Pembagian Sampah
         </CardTitle>
         <AllocationTable snap={snap} />
       </Card>
@@ -595,7 +575,7 @@ function Result() {
         snap={snap}
         id="run-cmp"
         className="mt-6"
-        sub="Nilai absolut dan selisih terhadap Baseline Greedy pada batch yang sama."
+        sub="Nilai asli dan selisihnya dibanding Cara Standar pada data sampah yang sama."
       />
 
       <div className="mt-6">
@@ -608,11 +588,11 @@ function Result() {
           >
             <div>
               <span className="eyebrow inline-flex items-center gap-1.5 text-violet">
-                <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden /> AI Interpretation
+                <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden /> Penjelasan AI
               </span>
               <p className="mt-1 max-w-[60ch] text-[14px] text-slate">
-                Gemini dapat menafsirkan hasil run ini. AI tidak mengubah alokasi dan tidak
-                dijalankan otomatis.
+                AI membantu membaca hasil di atas dengan bahasa sederhana. AI tidak mengubah angka
+                perhitungan, dan baru dibuat saat Anda menekan tombolnya.
               </p>
             </div>
             <Btn
@@ -623,7 +603,7 @@ function Result() {
               }}
               leading={<Sparkles className="size-4" strokeWidth={1.5} />}
             >
-              Generate AI Interpretation
+              Buat Penjelasan AI
             </Btn>
           </Card>
         )}
@@ -634,7 +614,7 @@ function Result() {
           leading={<ArrowLeft className="size-4" strokeWidth={1.5} />}
           onClick={() => setOptSub("config")}
         >
-          Buat run baru
+          Hitung ulang dengan pengaturan lain
         </Btn>
       </div>
     </>
@@ -644,18 +624,17 @@ function Result() {
 export default function Optimization() {
   const { optSub, setOptSub, result, demo } = useStore();
   const isConfig = optSub === "config";
+  const bad = !isConfig && (demo === "infeasible" || result.forceInfeasible);
   return (
     <div className="view-enter">
       <PageHeader
-        category={isConfig ? "Run Setup" : "Run Detail"}
-        categoryTone={
-          !isConfig && (demo === "infeasible" || result.forceInfeasible) ? "danger" : "green"
-        }
-        title={isConfig ? "New Optimization Run" : `Optimization Run #${result.runId}`}
+        category={isConfig ? "Langkah 1: Pengaturan" : "Langkah 2: Hasil Alokasi"}
+        categoryTone={bad ? "danger" : "green"}
+        title={isConfig ? "Hitung Alokasi" : `Hasil Perhitungan #${result.runId}`}
         subtitle={
           isConfig
-            ? "Pilih batch intake dan prioritas tujuan. PuLP menyelesaikan model linear programming dan menentukan status solver."
-            : "Status solver, KPI, alokasi, dan perbandingan baseline untuk snapshot run ini."
+            ? "Pilih data sampah dan hal yang paling Anda utamakan. WasteFlow akan menghitung pembagian sampah ke tiap jalur."
+            : "Status, pembagian sampah ke tiap jalur, dan perbandingan dengan Cara Standar."
         }
         actions={
           !isConfig ? (
@@ -664,20 +643,18 @@ export default function Optimization() {
               leading={<ArrowLeft className="size-4" strokeWidth={1.5} />}
               onClick={() => setOptSub("config")}
             >
-              Konfigurasi baru
+              Hitung Ulang
             </Btn>
-          ) : demo === "infeasible" ? (
-            <InlineAlert tone="amber" title="Demo: run akan Infeasible" />
           ) : undefined
         }
       />
       <SubNav
-        label="Sub-halaman Optimization"
+        label="Langkah hitung alokasi"
         value={optSub}
         onChange={setOptSub}
         options={[
-          { id: "config", label: "New Optimization" },
-          { id: "result", label: "Run Detail" },
+          { id: "config", label: "1. Pengaturan" },
+          { id: "result", label: "2. Hasil Alokasi" },
         ]}
       />
       {isConfig ? <Config /> : <Result />}

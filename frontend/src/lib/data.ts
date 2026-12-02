@@ -10,29 +10,41 @@ export type View =
 export type DemoState = "optimal" | "infeasible" | "offline" | "empty";
 export type Source = "field" | "synthetic";
 
-export const MATERIALS = [
+export interface MaterialItem {
+  key: string;
+  name: string;
+}
+export type MaterialKey = string;
+
+export const INITIAL_MATERIALS: MaterialItem[] = [
   { key: "organik", name: "Sampah Organik Basah" },
   { key: "plastik", name: "Plastik Kemasan" },
   { key: "kertas", name: "Kertas & Kardus" },
   { key: "residu", name: "Residu Campuran" },
-] as const;
-export type MaterialKey = (typeof MATERIALS)[number]["key"];
-export const matName = (k: MaterialKey) => MATERIALS.find((m) => m.key === k)!.name;
+];
+
+let runtimeMaterials: MaterialItem[] = INITIAL_MATERIALS;
+export const syncRuntimeMaterials = (list: MaterialItem[]) => {
+  runtimeMaterials = list;
+};
+export const MATERIALS = INITIAL_MATERIALS;
+export const matName = (k: MaterialKey, list: MaterialItem[] = runtimeMaterials) =>
+  list.find((m) => m.key === k)?.name ?? k;
 
 export const ROUTES = [
-  { id: "route-1", key: "sorting", name: "Sorting (Pemilahan)", short: "Sorting", capacity: 600 },
+  { id: "route-1", key: "sorting", name: "Pemilahan", short: "Pemilahan", capacity: 600 },
   {
     id: "route-2",
     key: "composting",
-    name: "Composting (Pengomposan)",
-    short: "Composting",
+    name: "Pengomposan",
+    short: "Pengomposan",
     capacity: 650,
   },
   {
     id: "route-3",
     key: "residual",
-    name: "Residual Handling",
-    short: "Residual Handling",
+    name: "Penanganan Residu",
+    short: "Penanganan Residu",
     capacity: 300,
   },
 ] as const;
@@ -53,8 +65,8 @@ export const INITIAL_ROUTES: RouteCfg[] = [
   {
     id: "route-1",
     key: "sorting",
-    name: "Sorting (Pemilahan)",
-    short: "Sorting",
+    name: "Pemilahan",
+    short: "Pemilahan",
     capacity: 600,
     period: "hari",
     description: "Pemilahan manual plastik dan kertas untuk dijual ke pengepul.",
@@ -62,8 +74,8 @@ export const INITIAL_ROUTES: RouteCfg[] = [
   {
     id: "route-2",
     key: "composting",
-    name: "Composting (Pengomposan)",
-    short: "Composting",
+    name: "Pengomposan",
+    short: "Pengomposan",
     capacity: 650,
     period: "hari",
     description: "Pengomposan aerob sampah organik basah menjadi kompos.",
@@ -71,8 +83,8 @@ export const INITIAL_ROUTES: RouteCfg[] = [
   {
     id: "route-3",
     key: "residual",
-    name: "Residual Handling",
-    short: "Residual Handling",
+    name: "Penanganan Residu",
+    short: "Penanganan Residu",
     capacity: 300,
     period: "hari",
     description: "Pengangkutan residu ke TPA setelah pemilahan akhir.",
@@ -193,17 +205,17 @@ export interface Weights {
   w3: number;
 }
 export const PRESETS: { id: string; label: string; w: Weights; scenarioKey: string }[] = [
-  { id: "balanced", label: "Balanced", w: { w1: 33, w2: 33, w3: 34 }, scenarioKey: "balanced" },
-  { id: "cost", label: "Cost Priority", w: { w1: 60, w2: 20, w3: 20 }, scenarioKey: "cost" },
+  { id: "balanced", label: "Seimbang", w: { w1: 33, w2: 33, w3: 34 }, scenarioKey: "balanced" },
+  { id: "cost", label: "Hemat Biaya", w: { w1: 60, w2: 20, w3: 20 }, scenarioKey: "cost" },
   {
     id: "recovery",
-    label: "Recovery Priority",
+    label: "Perbanyak Daur Ulang",
     w: { w1: 20, w2: 60, w3: 20 },
     scenarioKey: "recovery",
   },
   {
     id: "residual",
-    label: "Residual Priority",
+    label: "Kurangi Sisa ke TPA",
     w: { w1: 20, w2: 20, w3: 60 },
     scenarioKey: "residual",
   },
@@ -218,7 +230,7 @@ export const presetLabel = (w: Weights) => {
 export const SCENARIOS = [
   {
     key: "balanced",
-    label: "Balanced",
+    label: "Seimbang",
     w: "33/33/34",
     cost: 850000,
     rec: 720,
@@ -227,7 +239,7 @@ export const SCENARIOS = [
   },
   {
     key: "cost",
-    label: "Cost Priority",
+    label: "Hemat Biaya",
     w: "60/20/20",
     cost: 760000,
     rec: 640,
@@ -236,7 +248,7 @@ export const SCENARIOS = [
   },
   {
     key: "recovery",
-    label: "Recovery Priority",
+    label: "Perbanyak Daur Ulang",
     w: "20/60/20",
     cost: 940000,
     rec: 780,
@@ -245,7 +257,7 @@ export const SCENARIOS = [
   },
   {
     key: "residual",
-    label: "Residual Priority",
+    label: "Kurangi Sisa ke TPA",
     w: "20/20/60",
     cost: 910000,
     rec: 750,
@@ -267,7 +279,7 @@ export const RUNS: Run[] = [
     id: "WF-OPT-014",
     date: "18 Nov",
     status: "optimal",
-    preset: "Balanced",
+    preset: "Seimbang",
     source: "field",
     batchId: "WF-001",
   },
@@ -275,7 +287,7 @@ export const RUNS: Run[] = [
     id: "WF-OPT-013",
     date: "17 Nov",
     status: "infeasible",
-    preset: "Cost Priority",
+    preset: "Hemat Biaya",
     source: "synthetic",
     batchId: "WF-002",
   },
@@ -283,7 +295,7 @@ export const RUNS: Run[] = [
     id: "WF-OPT-012",
     date: "16 Nov",
     status: "optimal",
-    preset: "Balanced",
+    preset: "Seimbang",
     source: "field",
     batchId: "WF-003",
   },
@@ -301,21 +313,21 @@ export const ANALYSES: Analysis[] = [
     id: "WF-AI-009",
     runId: "WF-OPT-014",
     date: "18 Nov",
-    model: "Gemini API • Prompt v1",
+    model: "Gemini AI",
     status: "ok",
   },
   {
     id: "WF-AI-008",
     runId: "WF-OPT-012",
     date: "16 Nov",
-    model: "Gemini API • Prompt v1",
+    model: "Gemini AI",
     status: "ok",
   },
   {
     id: "WF-AI-007",
     runId: "WF-OPT-013",
     date: "17 Nov",
-    model: "Dilewati — solver infeasible",
+    model: "Dilewati — kapasitas tidak cukup",
     status: "skipped",
   },
 ];

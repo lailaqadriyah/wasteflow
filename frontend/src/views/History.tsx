@@ -58,21 +58,22 @@ export default function History() {
   };
   const totalForTab = histTab === "runs" ? allRuns.length : allAnalyses.length;
   const visibleCount = histTab === "runs" ? runs.length : analyses.length;
+  const sourceOfRun = (runId: string) => allRuns.find((r) => r.id === runId)?.source;
 
   return (
     <div className="view-enter">
       <PageHeader
-        category="Arsip Snapshot"
-        title="History"
-        subtitle="Riwayat merepresentasikan snapshot saat run dibuat. Perubahan konfigurasi tidak mengubah hasil lama."
+        category="Arsip"
+        title="Riwayat"
+        subtitle="Hasil lama disimpan apa adanya. Mengubah pengaturan tidak mengubah angka yang sudah tercatat."
       />
       <SubNav
         label="Jenis riwayat"
         value={histTab}
         onChange={setHistTab}
         options={[
-          { id: "runs", label: "Optimization Runs" },
-          { id: "ai", label: "AI Analyses" },
+          { id: "runs", label: "Riwayat Perhitungan" },
+          { id: "ai", label: "Riwayat Penjelasan AI" },
         ]}
       />
 
@@ -81,7 +82,7 @@ export default function History() {
           <div className="flex flex-wrap items-end gap-4">
             <div className="w-full sm:w-64">
               <label htmlFor="hist-q" className="eyebrow mb-1.5 block text-slate">
-                Cari run atau batch
+                Cari perhitungan atau data
               </label>
               <div className="relative">
                 <Search
@@ -101,9 +102,9 @@ export default function History() {
             </div>
             {histTab === "runs" && (
               <>
-                <div className="w-[calc(50%-8px)] sm:w-44">
+                <div className="w-[calc(50%-8px)] sm:w-48">
                   <label htmlFor="hist-status" className="eyebrow mb-1.5 block text-slate">
-                    Status solver
+                    Status
                   </label>
                   <select
                     id="hist-status"
@@ -112,8 +113,8 @@ export default function History() {
                     className={inputCls}
                   >
                     <option value="all">Semua</option>
-                    <option value="optimal">Optimal</option>
-                    <option value="infeasible">Infeasible</option>
+                    <option value="optimal">Alokasi Optimal</option>
+                    <option value="infeasible">Kapasitas Tidak Cukup</option>
                   </select>
                 </div>
                 <div className="w-[calc(50%-8px)] sm:w-44">
@@ -127,15 +128,15 @@ export default function History() {
                     className={inputCls}
                   >
                     <option value="all">Semua</option>
-                    <option value="field">Field Data</option>
-                    <option value="synthetic">Synthetic Data</option>
+                    <option value="field">Data Lapangan</option>
+                    <option value="synthetic">Data Simulasi</option>
                   </select>
                 </div>
               </>
             )}
             {filtered && (
               <Btn variant="text" className="mb-2.5" onClick={reset}>
-                Reset filter
+                Hapus filter
               </Btn>
             )}
           </div>
@@ -147,14 +148,14 @@ export default function History() {
           title={
             totalForTab === 0
               ? histTab === "runs"
-                ? "Belum Ada Riwayat Optimasi"
-                : "Belum Ada Riwayat Analisis AI"
-              : "Tidak Ada Riwayat yang Cocok dengan Filter"
+                ? "Belum Ada Riwayat Perhitungan"
+                : "Belum Ada Riwayat Penjelasan AI"
+              : "Tidak Ada Riwayat yang Cocok"
           }
           description={
             totalForTab === 0
-              ? "Snapshot setiap run PuLP dan interpretasi AI yang tersimpan akan muncul di sini setelah optimasi dijalankan."
-              : "Ubah kata kunci pencarian, status solver, atau sumber data untuk menelusuri arsip run terdahulu."
+              ? "Setiap hasil perhitungan dan penjelasan AI yang tersimpan akan muncul di sini setelah Anda menghitung alokasi."
+              : "Ubah kata kunci, status, atau sumber data untuk menelusuri arsip."
           }
           action={
             <Btn
@@ -164,13 +165,13 @@ export default function History() {
                 go("optimization");
               }}
             >
-              Jalankan Optimasi
+              Hitung Alokasi
             </Btn>
           }
           secondary={
             filtered && totalForTab > 0 ? (
               <Btn variant="secondary" onClick={reset}>
-                Reset filter
+                Hapus filter
               </Btn>
             ) : undefined
           }
@@ -178,14 +179,14 @@ export default function History() {
       ) : (
         <Card id={`hist-${histTab}`} key={histTab} className="view-enter">
           {histTab === "runs" ? (
-            <Table label="Riwayat optimasi" className="min-w-[700px]">
+            <Table label="Riwayat perhitungan" className="min-w-[700px]">
               <thead>
                 <tr className="border-b border-line">
-                  <th className={th}>Run ID</th>
-                  <th className={th}>Batch</th>
+                  <th className={th}>Perhitungan</th>
+                  <th className={th}>Data Sampah</th>
                   <th className={th}>Tanggal</th>
-                  <th className={th}>Status Solver</th>
-                  <th className={th}>Prioritas</th>
+                  <th className={th}>Status</th>
+                  <th className={th}>Fokus</th>
                   <th className={th}>Sumber Data</th>
                   <th className={th}>
                     <span className="sr-only">Aksi</span>
@@ -207,7 +208,7 @@ export default function History() {
                     </td>
                     <td className={`${td} text-end`}>
                       <LinkBtn
-                        label={`Buka snapshot ${r.id}`}
+                        label={`Lihat detail ${r.id}`}
                         onClick={() =>
                           openResult({
                             runId: r.id,
@@ -218,7 +219,7 @@ export default function History() {
                           })
                         }
                       >
-                        Detail
+                        Lihat Detail
                       </LinkBtn>
                     </td>
                   </tr>
@@ -226,13 +227,14 @@ export default function History() {
               </tbody>
             </Table>
           ) : (
-            <Table label="Riwayat analisis AI" className="min-w-[640px]">
+            <Table label="Riwayat penjelasan AI" className="min-w-[700px]">
               <thead>
                 <tr className="border-b border-line">
-                  <th className={th}>Analisis</th>
-                  <th className={th}>Run</th>
+                  <th className={th}>Penjelasan</th>
+                  <th className={th}>Perhitungan</th>
                   <th className={th}>Tanggal</th>
-                  <th className={th}>Model</th>
+                  <th className={th}>Dibuat Oleh</th>
+                  <th className={th}>Sumber Data</th>
                   <th className={th}>Status</th>
                   <th className={th}>
                     <span className="sr-only">Aksi</span>
@@ -240,28 +242,32 @@ export default function History() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {analyses.map((a) => (
-                  <tr key={a.id}>
-                    <td className={`${td} whitespace-nowrap font-medium`}>#{a.id}</td>
-                    <td className={td}>#{a.runId}</td>
-                    <td className={`${td} whitespace-nowrap text-slate`}>{a.date} 2026</td>
-                    <td className={`${td} text-slate`}>{a.model}</td>
-                    <td className={td}>
-                      <StatusPill tone={a.status === "ok" ? "violet" : "neutral"}>
-                        {a.status === "ok" ? "Tersimpan" : "Dilewati"}
-                      </StatusPill>
-                    </td>
-                    <td className={`${td} text-end`}>
-                      {a.status === "ok" ? (
-                        <LinkBtn label={`Buka analisis ${a.id}`} onClick={() => go("ai")}>
-                          Detail
-                        </LinkBtn>
-                      ) : (
-                        <span className="text-[13px] text-stone">Tidak ada analisis</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {analyses.map((a) => {
+                  const source = sourceOfRun(a.runId);
+                  return (
+                    <tr key={a.id}>
+                      <td className={`${td} whitespace-nowrap font-medium`}>#{a.id}</td>
+                      <td className={td}>#{a.runId}</td>
+                      <td className={`${td} whitespace-nowrap text-slate`}>{a.date} 2026</td>
+                      <td className={`${td} text-slate`}>{a.model}</td>
+                      <td className={td}>{source && <SourceBadge source={source} />}</td>
+                      <td className={td}>
+                        <StatusPill tone={a.status === "ok" ? "violet" : "neutral"}>
+                          {a.status === "ok" ? "Tersimpan" : "Dilewati"}
+                        </StatusPill>
+                      </td>
+                      <td className={`${td} text-end`}>
+                        {a.status === "ok" ? (
+                          <LinkBtn label={`Lihat detail ${a.id}`} onClick={() => go("ai")}>
+                            Lihat Detail
+                          </LinkBtn>
+                        ) : (
+                          <span className="text-[13px] text-stone">Tidak ada penjelasan</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </Table>
           )}

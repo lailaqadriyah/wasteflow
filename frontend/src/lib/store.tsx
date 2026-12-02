@@ -10,16 +10,19 @@ import {
 import {
   ANALYSES,
   INITIAL_BATCHES,
+  INITIAL_MATERIALS,
   INITIAL_MATRIX,
   INITIAL_ROUTES,
   PRESETS,
   RUNS,
+  syncRuntimeMaterials,
   type Analysis,
+  type MaterialItem,
+  type MaterialKey,
   type RouteCfg,
   type RouteKey,
   type Batch,
   type DemoState,
-  type MaterialKey,
   type MatrixRow,
   type Run,
   type Source,
@@ -53,7 +56,8 @@ const mapMaterialKey = (name: string): MaterialKey => {
   if (n.includes("organik")) return "organik";
   if (n.includes("plastik")) return "plastik";
   if (n.includes("kertas") || n.includes("kardus")) return "kertas";
-  return "residu";
+  if (n.includes("residu") || n.includes("campuran")) return "residu";
+  return n.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "sampah";
 };
 
 const mapRouteKey = (name: string): RouteKey => {
@@ -87,12 +91,13 @@ export interface ResultCtx {
 }
 
 export type HistTab = "runs" | "ai";
+export type AuthView = "login" | "register";
 
-export interface AuthUser {
-  id: string;
+export interface UserSession {
+  id?: string;
   name: string;
+  role: string;
   email: string;
-  role: "admin" | "operator";
 }
 
 export interface AiInsightResult {
@@ -124,12 +129,23 @@ export interface AiInsightResult {
 }
 
 interface Store {
+  user: UserSession | null;
+  authView: AuthView;
+  setAuthView: (v: AuthView) => void;
+  login: (email: string, password?: string) => void;
+  register: (data: UserSession & { password?: string }) => void;
+  logout: () => void;
   view: View;
   go: (v: View) => void;
   demo: DemoState;
   setDemo: (d: DemoState) => void;
   dataSource: Source;
   setDataSource: (s: Source) => void;
+  materials: MaterialItem[];
+  addMaterial: (name: string, rows: Omit<MatrixRow, "mat">[]) => MaterialItem;
+  addMatOpen: boolean;
+  setAddMatOpen: (b: boolean) => void;
+  jumpToAddMaterial: () => void;
   batches: Batch[];
   addBatch: (b: Omit<Batch, "id">) => string;
   runs: Run[];
@@ -160,15 +176,6 @@ interface Store {
   notify: (msg: string) => void;
   navOpen: boolean;
   setNavOpen: (b: boolean) => void;
-  user: AuthUser | null;
-  authOpen: boolean;
-  authMode: "login" | "register";
-  setAuthMode: (m: "login" | "register") => void;
-  openAuth: (mode?: "login" | "register") => void;
-  closeAuth: () => void;
-  login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string, role: "admin" | "operator") => Promise<void>;
-  logout: () => void;
   aiResult: AiInsightResult | null;
   runSnapshot: EvidenceContext | null;
   aiLoading: boolean;
@@ -182,10 +189,28 @@ export const useStore = () => {
   return s;
 };
 
+function initialDemo(): DemoState {
+  const p = new URLSearchParams(window.location.search).get("demo");
+  return p === "infeasible" || p === "offline" || p === "empty" ? p : "optimal";
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<UserSession | null>(() => {
+    try {
+      const raw = localStorage.getItem("wasteflow_user");
+      return raw ? (JSON.parse(raw) as UserSession) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [authView, setAuthViewState] = useState<AuthView>(() =>
+    window.location.pathname === "/register" ? "register" : "login",
+  );
   const [view, setView] = useState<View>(() => pathToView(window.location.pathname));
-  const [demo, setDemo] = useState<DemoState>("optimal");
+  const [demo, setDemo] = useState<DemoState>(initialDemo);
   const [dataSource, setDataSource] = useState<Source>("synthetic");
+  const [materials, setMaterials] = useState<MaterialItem[]>(INITIAL_MATERIALS);
+  const [addMatOpen, setAddMatOpen] = useState(false);
   const [batches, setBatches] = useState<Batch[]>(INITIAL_BATCHES);
   const [runs, setRuns] = useState<Run[]>(RUNS);
   const [analyses, setAnalyses] = useState<Analysis[]>(ANALYSES);
@@ -196,7 +221,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [result, setResult] = useState<ResultCtx>({
     runId: "WF-OPT-014",
     batchId: "WF-001",
-    presetLabel: "Balanced",
+    presetLabel: "Seimbang",
     forceInfeasible: false,
     weights: PRESETS[0].w,
   });
@@ -210,7 +235,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [aiResult, setAiResult] = useState<AiInsightResult | null>(null);
   const [runSnapshot, setRunSnapshot] = useState<EvidenceContext | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+
+  const facilityIdRef = useRef<string | null>(null);
+  const matIdMapRef = useRef<Record<string, string>>({});
+  const routeIdMapRef = useRef<Partial<Record<RouteKey, string>>>({});
+  const batchUuidMapRef = useRef<Record<string, string>>({});
   const latestRunUuidRef = useRef<string | null>(null);
+  const backendReadyRef = useRef(false);
+
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setToast(null), 4000);
+  }, []);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const setAuthView = useCallback((v: AuthView) => {
+    setAuthViewState(v);
+    window.history.replaceState(null, "", v === "register" ? "/register" : "/login");
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => {
+      const path = window.location.pathname;
+      if (path === "/register") {
+        setAuthViewState("register");
+      } else if (path === "/login") {
+        setAuthViewState("login");
+      } else {
+        setView(pathToView(path));
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   const loadRunSnapshot = useCallback(async (runId: string): Promise<EvidenceContext | null> => {
     try {
@@ -251,63 +310,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return null;
     }
   }, []);
-  const [authOpen, setAuthOpen] = useState(() => {
-    const p = window.location.pathname;
-    return p === "/login" || p === "/register";
-  });
-  const [authMode, setAuthModeState] = useState<"login" | "register">(() =>
-    window.location.pathname === "/register" ? "register" : "login",
-  );
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    try {
-      const raw = localStorage.getItem("wasteflow_user");
-      return raw ? (JSON.parse(raw) as AuthUser) : null;
-    } catch {
-      return null;
-    }
-  });
-  const timer = useRef<number | undefined>(undefined);
 
-  useEffect(() => {
-    const p = window.location.pathname;
-    if (p !== "/login" && p !== "/register") {
-      const target = VIEW_PATH[pathToView(p)];
-      if (p !== target) window.history.replaceState(null, "", target);
-    }
-    const onPop = () => {
-      const path = window.location.pathname;
-      if (path === "/login" || path === "/register") {
-        setAuthOpen(true);
-        setAuthModeState(path === "/register" ? "register" : "login");
-      } else {
-        setAuthOpen(false);
-        setView(pathToView(path));
-      }
-    };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
-
-  // Backend UUID mappings (kept internal so UI types remain unchanged)
-  const facilityIdRef = useRef<string | null>(null);
-  const matIdMapRef = useRef<Partial<Record<MaterialKey, string>>>({});
-  const routeIdMapRef = useRef<Partial<Record<RouteKey, string>>>({});
-  const batchUuidMapRef = useRef<Record<string, string>>({});
-  const backendReadyRef = useRef(false);
-
-  const notify = useCallback((msg: string) => {
-    setToast(msg);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setToast(null), 4000);
-  }, []);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  // Hydrate initial state from Express + MySQL if available
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const [facilities, materials, apiRoutes, apiBatches, apiRuns, apiAi] = await Promise.all([
+        const [facilities, apiMaterials, apiRoutes, apiBatches, apiRuns, apiAi] = await Promise.all([
           apiFetch<{ id: string; name: string }[]>("/facilities"),
           apiFetch<{ id: string; name: string }[]>("/materials"),
           apiFetch<any[]>("/routes"),
@@ -315,19 +323,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           apiFetch<any[]>("/optimization/runs"),
           apiFetch<any[]>("/ai/history").catch(() => []),
         ]);
-
         if (!active) return;
         backendReadyRef.current = true;
 
-        if (facilities.length > 0) {
-          facilityIdRef.current = facilities[0].id;
-        }
+        if (facilities.length > 0) facilityIdRef.current = facilities[0].id;
 
-        const matMap: Partial<Record<MaterialKey, string>> = {};
-        for (const m of materials) {
-          matMap[mapMaterialKey(m.name)] = m.id;
+        if (apiMaterials.length > 0) {
+          const mMap: Record<string, string> = {};
+          const mappedMats: MaterialItem[] = apiMaterials.map((m) => {
+            const key = mapMaterialKey(m.name);
+            mMap[key] = m.id;
+            return { key, name: m.name };
+          });
+          matIdMapRef.current = mMap;
+          syncRuntimeMaterials(mappedMats);
+          setMaterials(mappedMats);
         }
-        matIdMapRef.current = matMap;
 
         if (apiRoutes.length > 0) {
           const rMap: Partial<Record<RouteKey, string>> = {};
@@ -338,7 +349,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               id: r.id,
               key,
               name: r.name,
-              short: r.name.split(" ")[0],
+              short: r.name,
               capacity: Number(r.capacity_kg),
               period: r.period_key === "week" ? "minggu" : "hari",
               description: r.description || "",
@@ -362,9 +373,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               });
             }
           }
-          if (mappedMatrix.length > 0) {
-            setMatrixState(mappedMatrix);
-          }
+          if (mappedMatrix.length > 0) setMatrixState(mappedMatrix);
         }
 
         if (apiBatches.length > 0) {
@@ -390,24 +399,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
         if (apiRuns.length > 0) {
           latestRunUuidRef.current = apiRuns[0].id;
-          const mappedRuns: Run[] = apiRuns.map((r) => ({
-            id: r.id.slice(0, 12).toUpperCase(),
-            date: new Date(r.created_at).toLocaleDateString("id-ID", {
-              day: "2-digit",
-              month: "short",
-            }),
-            status: r.status === "infeasible" || r.status === "error" ? "infeasible" : "optimal",
-            preset: r.weights
-              ? presetLabel({
-                  w1: Math.round((r.weights.cost || 0) * 100),
-                  w2: Math.round((r.weights.recovery || 0) * 100),
-                  w3: Math.round((r.weights.residual || 0) * 100),
-                })
-              : "Balanced",
-            source: r.batch?.data_source || "synthetic",
-            batchId: r.batch?.batch_code || r.batch_id,
-          }));
-          setRuns(mappedRuns);
+          setRuns(
+            apiRuns.map((r) => ({
+              id: r.id.slice(0, 12).toUpperCase(),
+              date: new Date(r.created_at).toLocaleDateString("id-ID", {
+                day: "2-digit",
+                month: "short",
+              }),
+              status: r.status === "infeasible" || r.status === "error" ? "infeasible" : "optimal",
+              preset: r.weights
+                ? presetLabel({
+                    w1: Math.round((r.weights.cost || 0) * 100),
+                    w2: Math.round((r.weights.recovery || 0) * 100),
+                    w3: Math.round((r.weights.residual || 0) * 100),
+                  })
+                : "Seimbang",
+              source: r.batch?.data_source || "synthetic",
+              batchId: r.batch?.batch_code || r.batch_id,
+            })),
+          );
         }
 
         if (apiAi.length > 0) {
@@ -443,23 +453,151 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
         }
       } catch {
-        // Backend offline: keep Figma Make initial prototype data silently
+        // Fallback to prototype data when backend is offline
       }
     })();
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadRunSnapshot]);
+
+  const login = useCallback(
+    (email: string, password = "Password123!") => {
+      const name = email.split("@")[0]?.replace(/[._-]+/g, " ") || "Pengelola TPS3R";
+      const formatted = name.replace(/\b\w/g, (c) => c.toUpperCase());
+      const fallbackUser: UserSession = { name: formatted, role: "Pengelola TPS3R", email };
+
+      if (backendReadyRef.current) {
+        apiFetch<{ token: string; user: UserSession }>("/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ email, password }),
+        })
+          .then((res) => {
+            localStorage.setItem("wasteflow_token", res.token);
+            localStorage.setItem("wasteflow_user", JSON.stringify(res.user));
+            setUser(res.user);
+            setView("dashboard");
+            window.history.pushState(null, "", "/");
+            notify(`Selamat datang kembali, ${res.user.name}`);
+          })
+          .catch(() => {
+            localStorage.setItem("wasteflow_user", JSON.stringify(fallbackUser));
+            setUser(fallbackUser);
+            setView("dashboard");
+            window.history.pushState(null, "", "/");
+            notify(`Selamat datang kembali, ${formatted}`);
+          });
+      } else {
+        localStorage.setItem("wasteflow_user", JSON.stringify(fallbackUser));
+        setUser(fallbackUser);
+        setView("dashboard");
+        window.history.pushState(null, "", "/");
+        notify(`Selamat datang kembali, ${formatted}`);
+      }
+    },
+    [notify],
+  );
+
+  const register = useCallback(
+    (data: UserSession & { password?: string }) => {
+      const apiRole = /admin/i.test(data.role) ? "admin" : "operator";
+      if (backendReadyRef.current) {
+        apiFetch<{ token: string; user: UserSession }>("/auth/register", {
+          method: "POST",
+          body: JSON.stringify({
+            name: data.name,
+            email: data.email,
+            password: data.password || "Password123!",
+            role: apiRole,
+          }),
+        })
+          .then((res) => {
+            localStorage.setItem("wasteflow_token", res.token);
+            localStorage.setItem("wasteflow_user", JSON.stringify(res.user));
+            setUser(res.user);
+            setView("dashboard");
+            window.history.pushState(null, "", "/");
+            notify(`Akun ${res.user.name} berhasil dibuat`);
+          })
+          .catch(() => {
+            localStorage.setItem("wasteflow_user", JSON.stringify(data));
+            setUser(data);
+            setView("dashboard");
+            window.history.pushState(null, "", "/");
+            notify(`Akun ${data.name} berhasil dibuat`);
+          });
+      } else {
+        localStorage.setItem("wasteflow_user", JSON.stringify(data));
+        setUser(data);
+        setView("dashboard");
+        window.history.pushState(null, "", "/");
+        notify(`Akun ${data.name} berhasil dibuat`);
+      }
+    },
+    [notify],
+  );
+
+  const logout = useCallback(() => {
+    localStorage.removeItem("wasteflow_token");
+    localStorage.removeItem("wasteflow_user");
+    setUser(null);
+    setAuthViewState("login");
+    setNavOpen(false);
+    window.history.pushState(null, "", "/login");
+    notify("Anda telah keluar dari akun");
+  }, [notify]);
 
   const go = useCallback((v: View) => {
     setView(v);
-    setAuthOpen(false);
     setNavOpen(false);
     const target = VIEW_PATH[v];
     if (window.location.pathname !== target) {
       window.history.pushState(null, "", target);
     }
     window.scrollTo({ top: 0 });
+  }, []);
+
+  const addMaterial = useCallback(
+    (rawName: string, rows: Omit<MatrixRow, "mat">[]) => {
+      const name = rawName.trim();
+      const base =
+        name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "") || "sampah";
+      let key = base;
+      let n = 2;
+      while (materials.some((m) => m.key === key)) {
+        key = `${base}-${n++}`;
+      }
+      const item: MaterialItem = { key, name };
+      const nextMats = [...materials, item];
+      syncRuntimeMaterials(nextMats);
+      setMaterials(nextMats);
+      setMatrixState((prev) => [...prev, ...rows.map((r) => ({ ...r, mat: key }))]);
+
+      if (backendReadyRef.current) {
+        apiFetch<{ id: string }>("/materials", {
+          method: "POST",
+          body: JSON.stringify({ name, unit: "kg" }),
+        })
+          .then((created) => {
+            matIdMapRef.current[key] = created.id;
+          })
+          .catch((err) => notify(`Gagal simpan material ke server: ${err.message}`));
+      }
+      return item;
+    },
+    [materials, notify],
+  );
+
+  const jumpToAddMaterial = useCallback(() => {
+    setIntakeOpen(false);
+    setRouteEdit(null);
+    setAddMatOpen(true);
+    setView("facility");
+    setNavOpen(false);
+    window.history.pushState(null, "", "/facility");
   }, []);
 
   const addBatch = useCallback(
@@ -495,7 +633,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .catch((err) => notify(`Gagal sinkron batch ke server: ${err.message}`));
         }
       }
-
       return code;
     },
     [batches.length, notify],
@@ -504,7 +641,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const addRun = useCallback(
     (r: Run) => {
       setRuns((prev) => [r, ...prev.filter((x) => x.id !== r.id)]);
-
       if (backendReadyRef.current) {
         const batchUuid = batchUuidMapRef.current[r.batchId];
         if (batchUuid) {
@@ -529,150 +665,64 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [weights, notify],
   );
 
-  const setRoutes = useCallback(
-    (nextRoutes: RouteCfg[]) => {
-      setRoutesState(nextRoutes);
-      if (backendReadyRef.current) {
-        for (const r of nextRoutes) {
-          const uuid = routeIdMapRef.current[r.key] || r.id;
-          if (uuid && uuid.includes("-")) {
-            apiFetch(`/routes/${uuid}`, {
-              method: "PUT",
-              body: JSON.stringify({
-                name: r.name,
-                description: r.description,
-                capacity_kg: r.capacity,
-                period_key: r.period === "minggu" ? "week" : "day",
-              }),
-            }).catch(() => {});
-          }
+  const setRoutes = useCallback((nextRoutes: RouteCfg[]) => {
+    setRoutesState(nextRoutes);
+    if (backendReadyRef.current) {
+      for (const r of nextRoutes) {
+        const uuid = routeIdMapRef.current[r.key] || r.id;
+        if (uuid && uuid.includes("-")) {
+          apiFetch(`/routes/${uuid}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              name: r.name,
+              description: r.description,
+              capacity_kg: r.capacity,
+              period_key: r.period === "minggu" ? "week" : "day",
+            }),
+          }).catch(() => {});
         }
       }
-    },
-    [],
-  );
+    }
+  }, []);
 
-  const setMatrix = useCallback(
-    (nextMatrix: MatrixRow[]) => {
-      setMatrixState(nextMatrix);
-      if (backendReadyRef.current) {
-        const byRoute: Partial<Record<RouteKey, MatrixRow[]>> = {};
-        for (const row of nextMatrix) {
-          if (!byRoute[row.route]) byRoute[row.route] = [];
-          byRoute[row.route]!.push(row);
-        }
-        for (const [rKey, rows] of Object.entries(byRoute) as [RouteKey, MatrixRow[]][]) {
-          const routeUuid = routeIdMapRef.current[rKey];
-          if (!routeUuid) continue;
-          const profiles = rows
-            .map((row) => {
-              const matUuid = matIdMapRef.current[row.mat];
-              if (!matUuid) return null;
-              return {
-                material_id: matUuid,
-                is_compatible: row.compatible,
-                cost_per_kg: row.compatible ? row.cost : 0,
-                recovery_yield: row.compatible ? Number((row.rec / 100).toFixed(4)) : 0,
-                residual_yield: row.compatible ? Number((row.res / 100).toFixed(4)) : 0,
-              };
-            })
-            .filter(Boolean);
-
-          if (profiles.length > 0) {
-            apiFetch(`/routes/${routeUuid}`, {
-              method: "PUT",
-              body: JSON.stringify({ profiles }),
-            }).catch(() => {});
-          }
+  const setMatrix = useCallback((nextMatrix: MatrixRow[]) => {
+    setMatrixState(nextMatrix);
+    if (backendReadyRef.current) {
+      const byRoute: Partial<Record<RouteKey, MatrixRow[]>> = {};
+      for (const row of nextMatrix) {
+        if (!byRoute[row.route]) byRoute[row.route] = [];
+        byRoute[row.route]!.push(row);
+      }
+      for (const [rKey, rows] of Object.entries(byRoute) as [RouteKey, MatrixRow[]][]) {
+        const routeUuid = routeIdMapRef.current[rKey];
+        if (!routeUuid) continue;
+        const profiles = rows
+          .map((row) => {
+            const matUuid = matIdMapRef.current[row.mat];
+            if (!matUuid) return null;
+            return {
+              material_id: matUuid,
+              is_compatible: row.compatible,
+              cost_per_kg: row.compatible ? row.cost : 0,
+              recovery_yield: row.compatible ? Number((row.rec / 100).toFixed(4)) : 0,
+              residual_yield: row.compatible ? Number((row.res / 100).toFixed(4)) : 0,
+            };
+          })
+          .filter(Boolean);
+        if (profiles.length > 0) {
+          apiFetch(`/routes/${routeUuid}`, {
+            method: "PUT",
+            body: JSON.stringify({ profiles }),
+          }).catch(() => {});
         }
       }
-    },
-    [],
-  );
-
-  const openBatch = useCallback(
-    (id: string | null) => {
-      setBatchDetail(id);
-      go("waste");
-    },
-    [go],
-  );
-  const editRoute = useCallback(
-    (k: RouteKey | null) => {
-      setRouteEdit(k);
-      go("facility");
-    },
-    [go],
-  );
-
-  const openResult = useCallback(
-    (r: ResultCtx) => {
-      setResult(r);
-      setOptSub("result");
-      go("optimization");
-    },
-    [go],
-  );
-
-  const openAuth = useCallback((mode: "login" | "register" = "login") => {
-    setAuthModeState(mode);
-    setAuthOpen(true);
-    window.history.pushState(null, "", mode === "register" ? "/register" : "/login");
+    }
   }, []);
-
-  const closeAuth = useCallback(() => {
-    setAuthOpen(false);
-    window.history.pushState(null, "", VIEW_PATH[view]);
-  }, [view]);
-
-  const setAuthMode = useCallback((mode: "login" | "register") => {
-    setAuthModeState(mode);
-    window.history.replaceState(null, "", mode === "register" ? "/register" : "/login");
-  }, []);
-
-  const login = useCallback(
-    async (email: string, password: string) => {
-      const res = await apiFetch<{ token: string; user: AuthUser }>("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
-      localStorage.setItem("wasteflow_token", res.token);
-      localStorage.setItem("wasteflow_user", JSON.stringify(res.user));
-      setUser(res.user);
-      setAuthOpen(false);
-      window.history.pushState(null, "", "/");
-      notify(`Selamat datang, ${res.user.name}`);
-    },
-    [notify],
-  );
-
-  const register = useCallback(
-    async (name: string, email: string, password: string, role: "admin" | "operator") => {
-      const res = await apiFetch<{ token: string; user: AuthUser }>("/auth/register", {
-        method: "POST",
-        body: JSON.stringify({ name, email, password, role }),
-      });
-      localStorage.setItem("wasteflow_token", res.token);
-      localStorage.setItem("wasteflow_user", JSON.stringify(res.user));
-      setUser(res.user);
-      setAuthOpen(false);
-      window.history.pushState(null, "", "/");
-      notify(`Akun ${res.user.name} berhasil dibuat`);
-    },
-    [notify],
-  );
-
-  const logout = useCallback(() => {
-    localStorage.removeItem("wasteflow_token");
-    localStorage.removeItem("wasteflow_user");
-    setUser(null);
-    notify("Anda telah keluar");
-  }, [notify]);
 
   const generateAiAnalysis = useCallback(async () => {
     const runUuid = latestRunUuidRef.current;
     if (!backendReadyRef.current || !runUuid) {
-      notify("Jalankan optimasi terlebih dahulu agar AI dapat menganalisis snapshot server.");
+      notify("Jalankan hitung alokasi terlebih dahulu agar AI dapat menganalisis snapshot server.");
       return false;
     }
     setAiLoading(true);
@@ -696,25 +746,59 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         },
         ...prev,
       ]);
-      notify("Analisis AI Gemini berhasil dibuat!");
+      notify("Penjelasan AI Gemini berhasil dibuat!");
       return true;
     } catch (err: any) {
-      notify(`Gagal meminta analisis AI: ${err.message}`);
+      notify(`Gagal meminta penjelasan AI: ${err.message}`);
       return false;
     } finally {
       setAiLoading(false);
     }
-  }, [notify]);
+  }, [notify, loadRunSnapshot]);
+
+  const openBatch = useCallback(
+    (id: string | null) => {
+      setBatchDetail(id);
+      go("waste");
+    },
+    [go],
+  );
+  const editRoute = useCallback(
+    (k: RouteKey | null) => {
+      setRouteEdit(k);
+      go("facility");
+    },
+    [go],
+  );
+  const openResult = useCallback(
+    (r: ResultCtx) => {
+      setResult(r);
+      setOptSub("result");
+      go("optimization");
+    },
+    [go],
+  );
 
   return (
     <Ctx.Provider
       value={{
+        user,
+        authView,
+        setAuthView,
+        login,
+        register,
+        logout,
         view,
         go,
         demo,
         setDemo,
         dataSource,
         setDataSource,
+        materials,
+        addMaterial,
+        addMatOpen,
+        setAddMatOpen,
+        jumpToAddMaterial,
         batches: demo === "empty" ? [] : batches,
         addBatch,
         runs: demo === "empty" ? [] : runs,
@@ -745,15 +829,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         notify,
         navOpen,
         setNavOpen,
-        user,
-        authOpen,
-        authMode,
-        setAuthMode,
-        openAuth,
-        closeAuth,
-        login,
-        register,
-        logout,
         aiResult,
         runSnapshot,
         aiLoading,
