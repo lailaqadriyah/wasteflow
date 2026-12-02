@@ -74,7 +74,7 @@ export default function Auth() {
   const isRegister = authView === "register";
 
   const [name, setName] = useState("");
-  const [role, setRole] = useState("");
+  const [role, setRole] = useState("Pengelola TPS3R");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -177,17 +177,17 @@ export default function Auth() {
                 </Field>
 
                 <Field label="Peran" htmlFor={`${uid}-role`} error={roleErr}>
-                  <input
+                  <select
                     id={`${uid}-role`}
-                    type="text"
-                    autoComplete="organization-title"
-                    placeholder="Role Admin"
                     value={role}
                     aria-invalid={!!roleErr || undefined}
                     onChange={(e) => setRole(e.target.value)}
                     onBlur={() => setTouched((t) => ({ ...t, role: true }))}
                     className={cn(inputCls, "min-h-12")}
-                  />
+                  >
+                    <option value="Pengelola TPS3R">Pengelola TPS3R</option>
+                    <option value="Admin">Admin</option>
+                  </select>
                 </Field>
               </>
             )}
